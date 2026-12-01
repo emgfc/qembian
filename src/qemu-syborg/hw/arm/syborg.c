@@ -36,6 +36,7 @@
 #include "qemu/log.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
+#include "crypto/random.h"
 #include "hw/core/boards.h"
 #include "hw/core/sysbus.h"
 #include "hw/core/irq.h"
@@ -60,6 +61,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(SyborgPlatformState, SYBORG_PLATFORM)
 #define PLATFORM_TREE_OFFSET 0x1000
 #define PLATFORM_CONFIG      0x400      /* .. 0x7ff: "key=value;..." from the device profile */
 #define PLATFORM_DEVICE_ID   0x800      /* .. 0xfff: the device id string */
+#define PLATFORM_ENTROPY     0x10       /* bit 31: valid, bits 30:0: host entropy */
 
 struct SyborgPlatformState {
     SysBusDevice parent_obj;
@@ -76,6 +78,15 @@ struct SyborgPlatformState {
 static uint64_t syborg_platform_read(void *opaque, hwaddr offset, unsigned size)
 {
     SyborgPlatformState *s = opaque;
+
+    if (offset == PLATFORM_ENTROPY && size == 4) {
+        uint32_t sample;
+
+        if (qcrypto_random_bytes(&sample, sizeof(sample), NULL) < 0) {
+            return 0;
+        }
+        return sample | UINT32_C(0x80000000);
+    }
 
     if (offset >= PLATFORM_TREE_OFFSET) {
         uint64_t v = 0;

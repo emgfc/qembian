@@ -1,0 +1,46 @@
+--- a/baseport/syborg/specific/assp.cpp
++++ b/baseport/syborg/specific/assp.cpp
+@@ -201,6 +201,35 @@
+ 	SyborgInterrupt::Init1();
+ }
+ 
++// QEMU platform register 4 returns 31 bits from the host CSPRNG and a valid bit.
++static void SyborgSeedSecureRandom()
++{
++	const TUint8 KEntropyRegister = 4;
++	const TUint32 KValid = 0x80000000u;
++	TUint32 seed[16];
++	TUint count = 0;
++
++	for (; count < sizeof(seed) / sizeof(seed[0]); ++count)
++	{
++		const TUint32 sample = ReadReg(KHwSVPPlatformDevice, KEntropyRegister);
++		if (!(sample & KValid))
++			break;
++		seed[count] = sample & ~KValid;
++	}
++
++	// 16 successful reads supply up to 496 bits. Credit the initial pool
++	// threshold conservatively and let the kernel perform the reseed.
++	if (count == sizeof(seed) / sizeof(seed[0]))
++		Kern::RandomSalt(reinterpret_cast<const TUint8*>(seed), sizeof(seed), 384);
++	else
++		Kern::Printf("Syborg: host entropy unavailable");
++
++	// Clear the seed even when only some reads succeeded.
++	volatile TUint32* clear = seed;
++	for (TUint i = 0; i < count; ++i)
++		clear[i] = 0;
++}
++
+ EXPORT_C void Syborg::Init3()
+ {
+ 	NTimerQ& m = *(NTimerQ*)NTimerQ::TimerAddress();
+@@ -228,6 +257,7 @@
+ 	TSyborg::EnableTimer(KHwBaseCounterTimer, TSyborg::EEnable);
+ 	
+ 	SyborgInterrupt::Init3();
++	SyborgSeedSecureRandom();
+ 
+ 	// !@!
+ #if 0
