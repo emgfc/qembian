@@ -541,13 +541,17 @@ static int snd_mix_slot(SyborgAudioState *s, int k, int32_t *acc, int n)
     return n;
 }
 
-/* nothing more will come out of the slot until the guest writes (PCM: less than a frame or chunk queued) */
+/* nothing more will come out of the slot until the guest writes */
 static bool snd_drained(const Slot *sl)
 {
     if (snd_encoded(sl)) {
         return !snd_queued(sl) && (!sl->dec_open || (!sl->fifo_frames && (!sl->eos_set || sl->drained)));
     }
-    return snd_queued(sl) < snd_unit(sl);
+    uint32_t unit = snd_unit(sl);
+    /* Match snd_pcm_next: rpos advances through the left plane while the
+     * whole chunk is staged. Only its remaining bytes need to be queued. */
+    uint32_t at = sl->planar && sl->channels == 2 ? sl->rpos % unit : 0;
+    return snd_queued(sl) + at < unit;
 }
 
 /* slot bookkeeping after a mix step: watermark, EOS, underrun */
