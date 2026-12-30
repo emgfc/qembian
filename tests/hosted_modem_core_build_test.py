@@ -17,7 +17,7 @@ def main():
     cmd = ['clang', '--target=armv7a-linux-gnueabihf', '-march=armv7ve', '-marm', '-mfloat-abi=soft', '-O2',
            '-ffreestanding', '-fno-stack-protector', '-fno-pic', '-x', 'c', '-std=gnu11', '-DSYBMODEM_HOSTED',
            '-Werror=implicit-function-declaration',
-           '-I', os.path.join(ROOT, 'src/hosted/rt'), '-I', os.path.join(ROOT, 'src/qemu-syborg/hw/arm'),
+           '-I', os.path.join(ROOT, 'src/hosted/rt/arm'), '-I', os.path.join(ROOT, 'src/hosted/rt'), '-I', os.path.join(ROOT, 'src/qemu-syborg/hw/arm'),
            '-I', os.path.join(ROOT, 'src/hosted/include/board'),
            '-c', os.path.join(ROOT, 'src/qemu-syborg/hw/arm/syborg_modem_core.c'), '-o', out]
     r = subprocess.run(cmd, capture_output=True, text=True)

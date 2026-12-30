@@ -46,6 +46,8 @@ void syborg_gl_set_window(void *w);  /* Android: the app's ANativeWindow (NULL: 
 #define SYBORG_ID_PLATFORM 0xc51d1000
 #define SYBORG_ID_AUDIO    0xc51d0012   /* ours: syborg-snd, 16 stream slots (syborg_audio.c; v1 was ...10, ...11 is GL) */
 /* syborg-snd host-side API (RAPIDO pacing from the fake modem) */
+uint32_t syborg_snd_capture(void *ctx);
+bool syborg_x6_dsp(void *ctx, uint8_t id, int type, uint8_t *reply);
 bool syborg_snd_ring_written(int slot, uint32_t pos, uint64_t *target);
 uint32_t syborg_snd_pending(int slot, uint64_t target);
 uint32_t syborg_snd_ring_size(int slot);

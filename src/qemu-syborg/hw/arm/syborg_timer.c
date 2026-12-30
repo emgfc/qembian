@@ -3,7 +3,7 @@
  *
  * Timer registers (word index): 0 ID, 1 RUNNING, 2 ONESHOT, 3 LIMIT (write reloads the
  * counter), 4 VALUE, 5 INT_ENABLE (bit 0), 6 INT_STATUS (bit 0, write-1-to-clear), 7 FREQ.
- * The Syborg kernel programs LIMIT=1000 at 100 kHz for its 10 ms tick.
+ * The X6 Syborg kernel programs LIMIT=100 at 100 kHz for its 1 ms tick.
  *
  * RTC registers: 0 ID, 1 LATCH, 2 DATA_LOW, 3 DATA_HIGH. LATCH v>=4 sets the clock from
  * DATA; v<4 latches (now_ns + offset) / 1000^v. The offset is initialised exactly like the
@@ -51,6 +51,8 @@ struct SyborgTimerState {
     uint32_t limit;
     uint32_t int_status;
     uint32_t int_enable;
+    bool catch_up;
+    uint32_t overdue;
 };
 
 static void syborg_timer_update(SyborgTimerState *s)
@@ -62,6 +64,14 @@ static void syborg_timer_tick(void *opaque)
 {
     SyborgTimerState *s = opaque;
 
+    /* ptimer can deliver several expired 1 ms periods in one main-loop
+     * iteration. A single pending bit loses all but one, slowing guest
+     * NTickCount relative to DSP playback. Keep a bounded backlog for
+     * the X6 periodic tick only. Never accumulate masked interrupts. */
+    if (s->catch_up && !s->oneshot && s->int_enable && s->int_status &&
+        (uint64_t)s->limit * 1000 == s->freq && s->overdue < 63) {
+        s->overdue++;
+    }
     s->int_status |= 1;
     if (s->oneshot) {
         s->running = 0;
@@ -94,6 +104,7 @@ static void syborg_timer_write(void *opaque, hwaddr offset, uint64_t value,
     switch (offset >> 2) {
     case 1:
         if (s->running != (value != 0)) {
+            s->overdue = 0;
             s->running = value != 0;
             ptimer_transaction_begin(s->timer);
             if (s->running) {
@@ -109,6 +120,7 @@ static void syborg_timer_write(void *opaque, hwaddr offset, uint64_t value,
         if (s->running) {
             ptimer_stop(s->timer);
         }
+        s->overdue = 0;
         s->oneshot = value != 0;
         if (s->running) {
             ptimer_run(s->timer, s->oneshot);
@@ -116,6 +128,7 @@ static void syborg_timer_write(void *opaque, hwaddr offset, uint64_t value,
         ptimer_transaction_commit(s->timer);
         break;
     case 3:
+        s->overdue = 0;
         s->limit = value;
         ptimer_transaction_begin(s->timer);
         ptimer_set_limit(s->timer, value, 1);
@@ -123,15 +136,23 @@ static void syborg_timer_write(void *opaque, hwaddr offset, uint64_t value,
         break;
     case 4:
         ptimer_transaction_begin(s->timer);
+        s->overdue = 0;
         ptimer_set_count(s->timer, value);
         ptimer_transaction_commit(s->timer);
         break;
     case 5:
         s->int_enable = value & 1;
+        if (!s->int_enable) {
+            s->overdue = 0;
+        }
         syborg_timer_update(s);
         break;
     case 6:
-        s->int_status &= ~value;
+        if ((value & 1) && s->overdue) {
+            s->overdue--;
+        } else {
+            s->int_status &= ~value;
+        }
         syborg_timer_update(s);
         break;
     default:
@@ -167,7 +188,7 @@ static void syborg_timer_realize(DeviceState *dev, Error **errp)
 
 static const VMStateDescription vmstate_syborg_timer = {
     .name = "syborg-timer",
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32(running, SyborgTimerState),
@@ -176,11 +197,13 @@ static const VMStateDescription vmstate_syborg_timer = {
         VMSTATE_UINT32(int_status, SyborgTimerState),
         VMSTATE_UINT32(int_enable, SyborgTimerState),
         VMSTATE_PTIMER(timer, SyborgTimerState),
+        VMSTATE_UINT32_V(overdue, SyborgTimerState, 2),
         VMSTATE_END_OF_LIST()
     }
 };
 
 static const Property syborg_timer_properties[] = {
+    DEFINE_PROP_BOOL("catch-up-ticks", SyborgTimerState, catch_up, false),
     DEFINE_PROP_UINT32("frequency", SyborgTimerState, freq, 100000),
 };
 
@@ -193,6 +216,7 @@ static void syborg_timer_reset(DeviceState *dev)
     ptimer_set_limit(s->timer, 0, 1);
     ptimer_transaction_commit(s->timer);
     s->running = s->oneshot = s->limit = 0;
+    s->overdue = 0;
     s->int_status = s->int_enable = 0;
     syborg_timer_update(s);
 }

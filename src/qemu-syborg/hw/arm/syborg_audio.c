@@ -15,6 +15,7 @@
  *   5 ROUTE         metadata (0 none, 1 earpiece, 2 speaker, 3 headset, 4 BT, 5 TV-out)
  *   6 INT_STATUS    bit k = slot k raised (write 1 to clear)
  *   7 INT_ENABLE    same bits
+ *  10 CAPTURE_ADDR, 11 CAPTURE_SIZE: X6 input ring (write only)
  * Slot k at 0x100 + k * 0x40 (word index within the bank):
  *   0 CTRL      write: bit0 START (READ_POS = WRITE_POS = 0, decoder (re)opened; refused with STATUS bit3 if the
  *               geometry below is invalid), bit1 STOP, bit2 PAUSE, bit3 RESUME, bit4 EOS (no data after WRITE_POS),
@@ -110,6 +111,8 @@ typedef struct {
 struct SyborgAudioState {
     SysBusDevice parent_obj;
     MemoryRegion iomem;
+    bool x6_audio, rapido_x6;
+    MemoryRegion dsp, dsp_info;
     qemu_irq irq;
     AudioBackend *audio_be;
     SWVoiceOut *voice;
@@ -121,7 +124,8 @@ struct SyborgAudioState {
     uint32_t tone_left, tone_len, tone_phase, tone_hz, tone_gain;
     /* mixed output the backend did not take yet (written first at the next callback) */
     int16_t pend[CHUNK * 2];
-    uint32_t pend_bytes, pend_off;
+    uint32_t pend_bytes, pend_off, drain_frames;
+    uint32_t capture_addr, capture_size, capture_pos;
     uint32_t nlog;
 };
 
@@ -571,6 +575,11 @@ static void snd_slot_events(SyborgAudioState *s, int k, int produced, int want)
         sl->rpos = sl->wpos;               /* a partial frame or chunk at the end is dropped */
         sl->eos_set = 0;
         sl->status &= ~ST_RUN;
+        /* Releasing the voice in this callback can strand the final
+         * mixer period downstream. Clock out the backend after EOS. */
+        if (s->x6_audio || s->rapido_x6) {
+            s->drain_frames = OUT_RATE / 25;
+        }
         snd_raise(s, k, ST_EOS);
     } else if (!sl->eos_set) {
         sl->status |= ST_UNDER;
@@ -580,7 +589,7 @@ static void snd_slot_events(SyborgAudioState *s, int k, int produced, int want)
 /* the voice runs while a slot can produce sound or reach its end, or a tone sounds */
 static void snd_update_active(SyborgAudioState *s)
 {
-    bool any = s->tone_left != 0 || s->pend_bytes != 0;
+    bool any = s->tone_left != 0 || s->pend_bytes != 0 || s->drain_frames != 0;
     for (int k = 0; k < NSLOTS && !any; k++) {
         const Slot *sl = &s->slot[k];
         any = (sl->status & (ST_RUN | ST_PAUSE)) == ST_RUN && (!snd_drained(sl) || sl->eos_set);
@@ -628,6 +637,8 @@ static void snd_callback(void *opaque, int free)
     }
     while (free >= 4) {
         int n = MIN(free / 4, CHUNK);
+        int valid = MIN((uint32_t)n, s->tone_left);
+        bool rapido = false;
         memset(acc, 0, n * 8);
         for (int k = 0; k < NSLOTS; k++) {
             Slot *sl = &s->slot[k];
@@ -635,9 +646,21 @@ static void snd_callback(void *opaque, int free)
                 continue;
             }
             int got = snd_mix_slot(s, k, acc, n);
+            valid = MAX(valid, got);
+            rapido |= sl->planar && sl->format == F_S24_32;
             snd_slot_events(s, k, got, n);
         }
         snd_mix_tone(s, acc, n);
+        /* Do not queue fabricated silence for the remainder of a RAPIDO
+         * block. Leave room for the next guest write in the backend. */
+        if (s->drain_frames) {
+            s->drain_frames -= MIN(s->drain_frames, (uint32_t)n);
+        } else if (rapido && (s->x6_audio || s->rapido_x6)) {
+            if (!valid) {
+                break;
+            }
+            n = valid;
+        }
         for (int i = 0; i < 2 * n; i++) {
             int32_t v = (int32_t)(((int64_t)acc[i] * s->master) >> 8);
             s->pend[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
@@ -822,6 +845,19 @@ static void snd_write(void *opaque, hwaddr offset, uint64_t value, unsigned size
         return;
     }
     switch (offset >> 2) {
+    case 10:
+        if (s->x6_audio) {
+            s->capture_addr = v;
+            s->capture_size = 0;
+        }
+        break;
+    case 11:
+        if (!s->x6_audio) {
+            break;
+        }
+        s->capture_pos = 0;
+        s->capture_size = (v == 5120 || v == 15360) ? v : 0;
+        break;
     case 4: s->master = MIN(v, 1024u); break;
     case 5: s->route = v; break;
     case 6: s->int_status &= ~v; snd_update_irq(s); break;
@@ -830,6 +866,100 @@ static void snd_write(void *opaque, hwaddr offset, uint64_t value, unsigned size
 }
 
 /* ---- host-side API for the fake modem (RAPIDO F3 0x34 / 0x35) --------------------------------- */
+/* Advance one 10 ms block of the X6 MMF capture ring. */
+uint32_t syborg_snd_capture(void *ctx)
+{
+    SyborgAudioState *s = snd_singleton;
+    if (!s || !s->capture_size) {
+        return 0;
+    }
+    uint8_t buf[1920] = {0};
+    unsigned bytes = s->capture_size == 5120 ? 320 : 1920;
+    uint64_t addr = (uint64_t)s->capture_addr + s->capture_pos;
+    MemoryRegionSection sec = memory_region_find(get_system_memory(), addr, bytes);
+    if (!sec.mr) {
+        return 0;
+    }
+    bool ok = memory_region_is_ram(sec.mr) && !memory_region_is_rom(sec.mr) &&
+              !memory_region_is_ram_device(sec.mr) &&
+              int128_eq(sec.size, int128_make64(bytes));
+    memory_region_unref(sec.mr);
+    if (!ok) {
+        return 0;
+    }
+#ifdef __APPLE__
+    const char *value = getenv("X6_MIC_FD");
+    if (value) {
+        char *end;
+        long fd = strtol(value, &end, 10);
+        uint8_t raw[960];
+        if (fd >= 3 && fd <= INT_MAX && !*end &&
+            send(fd, "R", 1, MSG_DONTWAIT) == 1 &&
+            recv(fd, raw, sizeof(raw), MSG_DONTWAIT) == sizeof(raw)) {
+            if (bytes == 320) {
+                for (int i = 0; i < 80; i++) {
+                    int32_t sum = 0;
+                    for (int j = 0; j < 6; j++) {
+                        sum += (int16_t)lduw_le_p(raw + (6*i+j)*2);
+                    }
+                    stl_le_p(buf + 4*i, sum * 64 / 6);
+                }
+            } else {
+                for (int i = 0; i < 2; i++) {
+                    memcpy(buf + i*960, raw + i*480, 480);
+                    memcpy(buf + i*960 + 480, raw + i*480, 480);
+                }
+            }
+        }
+    }
+#endif
+    if (address_space_write(&address_space_memory, addr, MEMTXATTRS_UNSPECIFIED,
+                            buf, bytes) != MEMTX_OK) {
+        return 0;
+    }
+    s->capture_pos = (s->capture_pos + bytes) % s->capture_size;
+    return s->capture_pos;
+}
+
+/* The stock RM-559 audio LDD maps the DSP through DSharedIoBuffer.
+ * The four ring regions are peripheral RAM outside the 128 MiB OS pool.
+ * F3/31 reports four big-endian offsets, then four byte sizes. */
+bool syborg_x6_dsp(void *ctx, uint8_t id, int type, uint8_t *reply)
+{
+    SyborgAudioState *s = snd_singleton;
+    static const uint32_t sizes[] = {61440, 15360, 10240, 5120};
+    if (!s || !s->rapido_x6) {
+        return false;
+    }
+    if (id == 0x30) {
+        for (int k = 0; k < 4; k++) {
+            stl_be_p(reply + 2 + 4*k, k * 0x20000);
+            stl_be_p(reply + 18 + 4*k, sizes[k]);
+        }
+        /* The normal modem reply code adds the ten-byte header. */
+        return true;
+    }
+    /* Only bind on a start. A stop notification must not discard the
+     * samples the driver has already committed to the playback ring. */
+    if (type == 0 || type == 2) {
+        Slot *sl = &s->slot[type];
+        sl->format = F_S24_32;
+        sl->rate = type ? 16000 : 48000;
+        sl->channels = type ? 1 : 2;
+        sl->ring_addr = 0x08000000 + type * 0x20000;
+        sl->ring_size = sizes[type];
+        sl->gain = 256;
+        sl->klass = 4;
+        sl->planar = type ? 0 : 240;
+        snd_slot_start(s, type);
+    } else if (type == 1 || type == 3) {
+        s->capture_pos = 0;
+        s->capture_addr = 0x08000000 + type * 0x20000;
+        s->capture_size = sizes[type];
+    }
+    return false;
+}
+
 /* the guest wrote up to ring offset `pos` of slot k: advance WRITE_POS; *target = the monotonic position that must
    be played before the write counts as consumed. false: the slot has no running ring. A write of exactly the whole
    free ring cannot be told from none (offsets only): the engine writes 19200 of 30720 bytes per block. */
@@ -916,6 +1046,12 @@ static void snd_realize(DeviceState *dev, Error **errp)
     if (s->voice) {
         audio_be_set_volume_out_lr(s->audio_be, s->voice, false, 255, 255);
     }
+    if (s->rapido_x6) {
+        memory_region_init_ram(&s->dsp, OBJECT(s), "rm559-dsp", 0x80000, &error_fatal);
+        memory_region_init_ram(&s->dsp_info, OBJECT(s), "rm559-dsp-info", 0x1000, &error_fatal);
+        memory_region_add_subregion(get_system_memory(), 0x08000000, &s->dsp);
+        memory_region_add_subregion(get_system_memory(), 0x30000000, &s->dsp_info);
+    }
     snd_singleton = s;
 }
 
@@ -931,6 +1067,10 @@ static void snd_unrealize(DeviceState *dev)
         audio_be_close_out(s->audio_be, s->voice);
         s->voice = NULL;
     }
+    if (s->rapido_x6) {
+        memory_region_del_subregion(get_system_memory(), &s->dsp);
+        memory_region_del_subregion(get_system_memory(), &s->dsp_info);
+    }
     if (snd_singleton == s) {
         snd_singleton = NULL;
     }
@@ -939,6 +1079,7 @@ static void snd_unrealize(DeviceState *dev)
 static void snd_reset(DeviceState *dev)
 {
     SyborgAudioState *s = SYBORG_AUDIO(dev);
+    s->capture_size = s->capture_addr = s->capture_pos = 0;
 
     for (int k = 0; k < NSLOTS; k++) {
         Slot *sl = &s->slot[k];
@@ -955,7 +1096,7 @@ static void snd_reset(DeviceState *dev)
     s->int_status = s->int_enable = 0;
     s->clock = 0;
     s->tone_left = 0;
-    s->pend_bytes = s->pend_off = 0;
+    s->pend_bytes = s->pend_off = s->drain_frames = 0;
     snd_update_active(s);
     snd_update_irq(s);
 }
@@ -1043,6 +1184,8 @@ static const VMStateDescription vmstate_snd = {
 };
 
 static const Property snd_properties[] = {
+    DEFINE_PROP_BOOL("x6-audio", SyborgAudioState, x6_audio, false),
+    DEFINE_PROP_BOOL("rapido-x6", SyborgAudioState, rapido_x6, false),
     DEFINE_AUDIO_PROPERTIES(SyborgAudioState, audio_be),
 };
 

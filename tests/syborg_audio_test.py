@@ -7,7 +7,11 @@ import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-QEMU = os.environ.get('SYBORG_QEMU', ROOT / 'build/qemu-modern/build/qemu-system-arm')
+BUILD = ROOT / 'build/qemu-modern'
+DEFAULT = BUILD / 'build/qemu-system-arm'
+if not DEFAULT.is_file():
+    DEFAULT = BUILD / 'install/bin/qemu-system-arm'
+QEMU = os.environ.get('SYBORG_QEMU', DEFAULT)
 SLOT = 0xc000e100
 CTRL, FORMAT, RATE, CHANNELS, RING_ADDR, RING_SIZE, WRITE_POS, READ_POS = range(8)
 STATUS, PLANAR = 11, 14

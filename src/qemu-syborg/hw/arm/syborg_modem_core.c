@@ -1714,6 +1714,27 @@ static void modem_request(SyborgModemState *s, uint32_t ch, const uint8_t *m, ui
     uint8_t res = m[3], tid = m[8], id = m[9];
     static const uint8_t z[6];
 
+    if (s->host->x6_dsp && res == 0xf3 && len >= 12 && (id == 0x30 ||
+        (id == 0x32 && len >= 14 && !m[12] && m[13] == 2))) {
+        uint8_t map[58] = {0};
+        if (s->host->x6_dsp(s->host_ctx, id, m[10] * 256 + m[11], map)) {
+            modem_reply(s, ch, res, tid, 0x31, map, sizeof(map));
+            return;
+        }
+    }
+    if (res == 0xf3 && (id == 0x32 || id == 0x36) && len >= 12 &&
+        m[10] == 0 && (m[11] == 1 || m[11] == 3) && s->host->snd_capture &&
+        modem_config_int(s, "audio.capture", 0)) {
+        if (id == 0x32) {
+            uint8_t open[6] = {0, m[11], 0, 2, 2, 0};
+            modem_reply(s, ch, res, tid, 0x33, open, sizeof(open));
+        } else {
+            uint32_t pos = s->host->snd_capture(s->host_ctx);
+            uint8_t data[10] = {0, m[11], pos >> 24, pos >> 16, pos >> 8, pos, 0, 0, 2, 0};
+            modem_reply_later(s, 10, ch, res, tid, 0x37, data, sizeof(data));
+        }
+        return;
+    }
     if (res == 0x0b && id == 0x14) {
         modem_audio_params(s, m, len);      /* side effect only: the reply comes from the table */
     }
