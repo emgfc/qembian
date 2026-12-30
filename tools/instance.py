@@ -220,6 +220,9 @@ def sparse_copytree(src, dst, skip=('snaps', 'catches', 'shots', 'tmp')):
             raise InstanceError('%s is a link (%s): copy what it points to by hand' % (s, os.readlink(s)))
         if os.path.isdir(s):
             sparse_copytree(s, t, ())
+        elif sys.platform == 'darwin':
+            # BSD cp -c uses clonefile on APFS and falls back to a regular copy.
+            subprocess.run(['/bin/cp', '-cp', s, t], check=True)
         else:
             subprocess.run(['cp', '--sparse=always', '--reflink=auto', '-p', s, t], check=True)
 

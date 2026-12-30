@@ -97,8 +97,9 @@ class AgentError(Exception):
 class AgentLink:
     """serial1 connection to devagent.exe; one request at a time, events queued."""
 
-    def __init__(self, sess, path):
+    def __init__(self, sess, path, *, connected_socket=None):
         self.sess, self.path = sess, path
+        self.direct = connected_socket
         self.sock = None
         self.lock = threading.Lock()          # one request at a time
         self.cv = threading.Condition()
@@ -115,8 +116,9 @@ class AgentLink:
     def _run(self):
         while not self.sess.stopping:
             try:
-                s = socket.socket(socket.AF_UNIX)
-                s.connect(self.path)
+                s = self.direct or socket.socket(socket.AF_UNIX)
+                if self.direct is None:
+                    s.connect(self.path)
             except OSError:
                 time.sleep(0.3)
                 continue
@@ -132,6 +134,8 @@ class AgentLink:
             except OSError:
                 pass
             self.sock = None
+            if self.direct is not None:
+                return
             time.sleep(0.3)
 
     def _consume(self, buf):
@@ -248,7 +252,7 @@ class Session:
         self.log_lines = 0
         self.ipc_match = None          # IPC trace filter (substring of client or server name)
         self.hb_proc = None            # hostbridged (tools/hostbridge) for the phone's syborg-hostbridge device
-        self.hb_sock = os.path.join(os.path.abspath(sdir), 'hostbridge.sock')
+        self.hb_sock = os.path.join(sdir if sys.platform == 'darwin' else os.path.abspath(sdir), 'hostbridge.sock')
 
     def now(self):
         return round(time.time() - self.t0, 3)
@@ -265,12 +269,14 @@ class Session:
         # wav: sound to <session>/audio.wav (unattended runs); host: the speakers, as run-gui does
         if self.audio == 'wav':
             return 'wav,id=snd0,path=' + os.path.join(self.sdir, 'audio.wav')
-        drv = os.environ.get('AUDIO', 'pipewire') if self.audio == 'host' else self.audio
+        drv = os.environ.get('AUDIO', 'coreaudio' if sys.platform == 'darwin' else 'pipewire') if self.audio == 'host' else self.audio
         return drv + ',id=snd0'
 
     def ram_path(self):
         # guest RAM as a shared file: sydb phone maps it and reads the frame buffer directly
         # (no display protocol); /dev/shm, so it costs nothing beyond the RAM QEMU allocates anyway
+        if sys.platform == 'darwin':
+            return os.path.abspath(os.path.join(self.sdir, 'ram'))
         import hashlib
         return '/dev/shm/sydb-%s.ram' % hashlib.md5(os.path.abspath(self.sdir).encode()).hexdigest()[:10]
 
@@ -344,7 +350,7 @@ class Session:
             gpu_env.pop("SYBORG_GL_JOURNAL", None)
         self.qemu = subprocess.Popen(cmd, cwd=ROOT, env=gpu_env, stdout=subprocess.PIPE, stderr=open(os.path.join(sd, 'qemu.err'), 'w'),
                                      stdin=subprocess.DEVNULL, start_new_session=True,
-                                     preexec_fn=_die_with_parent if threading.current_thread() is threading.main_thread() else None)
+                                     preexec_fn=_die_with_parent if sys.platform.startswith("linux") and threading.current_thread() is threading.main_thread() else None)
         self.t0 = time.time()
         threading.Thread(target=self._pump, daemon=True).start()
         self.agent = AgentLink(self, os.path.join(sd, 'agent.sock'))
@@ -363,7 +369,7 @@ class Session:
                                          '--log', os.path.join(self.sdir, 'hostbridge.log')],
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                         cwd=ROOT, preexec_fn=_die_with_parent
-                                        if threading.current_thread() is threading.main_thread() else None)
+                                        if sys.platform.startswith("linux") and threading.current_thread() is threading.main_thread() else None)
         for _ in range(50):                # it listens within a fraction of a second; the device retries anyway
             if os.path.exists(self.hb_sock) or self.hb_proc.poll() is not None:
                 break
@@ -1018,6 +1024,8 @@ def handle(sess, req):
 def _die_with_parent():
     """QEMU child: SIGKILL when the daemon (the thread that started it) dies, so a crashed or killed
     daemon leaves no QEMU behind (Linux prctl PR_SET_PDEATHSIG)"""
+    if sys.platform != 'linux':
+        return
     import ctypes
     ctypes.CDLL(None).prctl(1, signal.SIGKILL)     # PR_SET_PDEATHSIG = 1
 
@@ -1064,7 +1072,7 @@ def start_real_modem(sdir, drives):
                           '--map', os.path.join(ROOT, m), '--link', sock, '--out', out, '--device', DEVICE['_id'],
                           '--state', os.path.abspath(drives), *pc, *extra_args],
                          stdout=open(os.path.join(out, 'probe.log'), 'w'), stderr=subprocess.STDOUT,
-                         stdin=subprocess.DEVNULL, cwd=ROOT, preexec_fn=_die_with_parent)
+                         stdin=subprocess.DEVNULL, cwd=ROOT, preexec_fn=_die_with_parent if sys.platform.startswith("linux") else None)
     for _ in range(300):
         if os.path.exists(sock) or p.poll() is not None:
             break
@@ -1089,6 +1097,9 @@ def start_real_modem(sdir, drives):
 
 
 def serve(sdir, rom, drives, gui, extra, restore=None, audio='wav', gl='host', owner=None, modem='table'):
+    # Darwin sockaddr_un paths are short. All child processes run at ROOT.
+    if sys.platform == 'darwin' and os.path.samefile(os.getcwd(),ROOT):
+        sdir = os.path.relpath(sdir, ROOT)
     # $SYDB_QEMU_EXTRA: more QEMU arguments (shell words)
     import shlex
     extra = list(extra) + shlex.split(os.environ.get('SYDB_QEMU_EXTRA', ''))

@@ -194,7 +194,8 @@ class Client:
     def call(self, req, timeout=None):
         s = socket.socket(socket.AF_UNIX)
         s.settimeout(timeout or 600)
-        s.connect(os.path.join(self.sdir, 'ctl.sock'))
+        path = os.path.join(self.sdir, 'ctl.sock')
+        s.connect(os.path.relpath(path) if sys.platform == 'darwin' else path)
         s.sendall((json.dumps(req) + '\n').encode())
         f = s.makefile('r')
         line = f.readline()
@@ -617,6 +618,8 @@ def cmd_start(sdir, a):
     if c.alive():
         print('session already running in %s' % sdir)
         return
+    if not os.path.isfile(a.rom):
+        die('missing composed ROM: %s' % a.rom)
     drives = os.path.join(sdir, 'drives')
     os.makedirs(sdir, exist_ok=True)
     if os.path.abspath(sdir) == os.path.abspath(DEFAULT_SESSION) and not os.path.isfile(os.path.join(sdir, 'instance.toml')):

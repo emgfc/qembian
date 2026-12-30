@@ -30,6 +30,9 @@
 #include "syborg_hostbridge.h"
 #include <sys/socket.h>
 #include <sys/un.h>
+#ifdef __APPLE__
+#include "syborg_hb_stream.h"
+#endif
 
 OBJECT_DECLARE_SIMPLE_TYPE(SyborgHostBridgeState, SYBORG_HOSTBRIDGE)
 
@@ -47,6 +50,9 @@ struct SyborgHostBridgeState {
     uint32_t txo, txs, rxo, rxs;
     /* connection */
     int fd;
+#ifdef __APPLE__
+    HbStream stream;
+#endif
     bool reading, want_write, told_missing;
     QEMUTimer *reconnect;
     GQueue *pending;            /* GByteArray: messages for the RX ring */
@@ -148,6 +154,9 @@ static void hb_disconnect(SyborgHostBridgeState *s, const char *why)
     }
     qemu_set_fd_handler(s->fd, NULL, NULL, NULL);
     close(s->fd);
+#ifdef __APPLE__
+    memset(&s->stream, 0, sizeof(s->stream));
+#endif
     s->fd = -1;
     s->want_write = false;
     fprintf(stderr, "syborg-hostbridge: daemon gone (%s)\n", why);
@@ -167,7 +176,16 @@ static void hb_connect(void *opaque)
         return;
     }
     strcpy(a.sun_path, s->socket_path);
+#ifdef __APPLE__
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd >= 0 && (fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
+                    fcntl(fd, F_SETFL, O_NONBLOCK) < 0)) {
+        close(fd);
+        fd = -1;
+    }
+#else
     int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+#endif
     if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof(a)) < 0) {
         if (fd >= 0) {
             close(fd);
@@ -192,7 +210,11 @@ static void hb_readable(void *opaque)
 {
     SyborgHostBridgeState *s = opaque;
     while (s->fd >= 0 && g_queue_get_length(s->pending) < HB_PENDING_MAX) {
+#ifdef __APPLE__
+        ssize_t n = hb_stream_read(&s->stream, s->fd, s->buf);
+#else
         ssize_t n = recv(s->fd, s->buf, HB_MAX_MSG + 1, MSG_DONTWAIT | MSG_TRUNC);
+#endif
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
             return;
         }
@@ -247,7 +269,11 @@ static void hb_drain_tx(SyborgHostBridgeState *s)
         uint32_t len = HB_HDR + h.length;
         if (act == HB_ACT_SEND) {
             hb_ring_copy(hb_mem, s, s->txo, s->txs, tail, s->buf, len, 0);
+#ifdef __APPLE__
+            ssize_t n = hb_stream_send(&s->stream, s->fd, s->buf, len);
+#else
             ssize_t n = send(s->fd, s->buf, len, MSG_DONTWAIT | MSG_NOSIGNAL);
+#endif
             if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
                 s->want_write = true;           /* resumed by hb_writable */
                 hb_set_handlers(s);
