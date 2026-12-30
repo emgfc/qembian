@@ -26,15 +26,18 @@
 #include <es_sock.h>
 #include <in_sock.h>
 #include <centralrepository.h>
+#ifndef X6_S60_SDK
 #include <cmmanager.h>
 #include <cmgenconnsettings.h>
 #include <cmdestination.h>
 #include <cmconnectionmethod.h>
+#endif
 #include <rconnmon.h>
 #include <connpref.h>
+#ifndef X6_S60_SDK
 #include <etelmm.h>
 #include <etelpckt.h>
-
+#endif
 _LIT(KApName, "Ethernet (host)");
 
 static void Log(TRefByValue<const TDesC> aFmt, ...)
@@ -127,7 +130,9 @@ static void CreateL()
 	CleanupStack::PopAndDestroy(db);
 	}
 
+#ifndef X6_S60_SDK
 static void DestL(TUint32 aIap, TUint32 aSnap);
+#endif
 _LIT(KGprsName, "Internet");
 
 static void GprsL(const TDesC& aApn)
@@ -151,7 +156,7 @@ static void GprsL(const TDesC& aApn)
 		TUint32 id;
 		v->ReadUintL(TPtrC(COMMDB_ID), id);
 		Log(_L("ModemBearer %d \"%S\" nif %S"), id, &name, &nif);
-		if (!bearer && nif.FindF(_L("rawip")) >= 0)
+		if (!bearer && (nif.FindF(_L("rawip")) >= 0 || name.CompareF(_L("GPRS Modem")) == 0))
 			bearer = id;
 		}
 	CleanupStack::PopAndDestroy(v);
@@ -196,9 +201,13 @@ static void GprsL(const TDesC& aApn)
 	User::LeaveIfError(db->CommitTransaction());
 	Log(_L("created IAP %d \"%S\" (APN %S, bearer %d, service %d)"), iap, &KGprsName, &aApn, bearer, service);
 	CleanupStack::PopAndDestroy(db);
+#ifndef X6_S60_SDK
 	DestL(iap, 0);			// into the first destination ("Internet"), where the browser looks
+#endif
+
 	}
 
+#ifndef X6_S60_SDK
 static void UsageL(TInt aUsage)
 	{
 	RCmManager cm;
@@ -239,7 +248,7 @@ static void DestL(TUint32 aIap, TUint32 aSnap)
 	d.Close();
 	cm.Close();
 	}
-
+#endif
 static void AvailL()
 	{
 	RConnectionMonitor cm;
@@ -254,6 +263,7 @@ static void AvailL()
 	cm.Close();
 	}
 
+#ifndef X6_S60_SDK
 static void SnapL(TUint32 aSnap)
 	{
 	RSocketServ ss;
@@ -311,7 +321,7 @@ static void RegL()
 	ph.Close();
 	ts.Close();
 	}
-
+#endif
 static void ListL()
 	{
 	CCommsDatabase* db = CCommsDatabase::NewL(EDatabaseTypeIAP);
@@ -416,7 +426,7 @@ static TUint16 IcmpSum(const TDesC8& aD)
 	return (TUint16)~s;
 	}
 
-static void PingL(TUint32 aIap, const TDesC& aAddr, TInt aCount)
+static void PingL(TUint32 aIap, const TDesC& aAddr, TInt aCount, TBool aHold)
 	{
 	TInetAddr dst;
 	User::LeaveIfError(dst.Input(aAddr));
@@ -500,7 +510,13 @@ static void PingL(TUint32 aIap, const TDesC& aAddr, TInt aCount)
 			}
 		}
 	Log(_L("ping %S: %d of %d answered"), &aAddr, ok, aCount);
-	CleanupStack::PopAndDestroy(4, &ss);
+	CleanupStack::PopAndDestroy(2, &s);
+	if (aHold && ok == aCount)
+		{
+		Log(_L("holding IAP %d"), aIap);
+		for (;;) User::After(30000000);
+		}
+	CleanupStack::PopAndDestroy(2, &ss);
 	}
 
 static void AllowL(TInt aValue)
@@ -562,6 +578,7 @@ static void MainL()
 		TPtrC apn = lex.NextToken();
 		GprsL(apn.Length() ? apn : TPtrC(_L("internet")));
 		}
+#ifndef X6_S60_SDK
 	else if (verb == _L("usage"))
 		{
 		TInt v = 1;
@@ -579,8 +596,10 @@ static void MainL()
 		}
 	else if (verb == _L("reg"))
 		RegL();
+#endif
 	else if (verb == _L("avail"))
 		AvailL();
+#ifndef X6_S60_SDK
 	else if (verb == _L("snap"))
 		{
 		TUint32 snap = 4097;
@@ -588,6 +607,7 @@ static void MainL()
 		a.Val(snap, EDecimal);
 		SnapL(snap);
 		}
+#endif
 	else if (verb == _L("list"))
 		ListL();
 	else if (verb == _L("test"))
@@ -612,7 +632,7 @@ static void MainL()
 			}
 		TestL(iap, host);
 		}
-	else if (verb == _L("ping"))
+	else if (verb == _L("ping") || verb == _L("hold"))
 		{
 		TUint32 iap = 0;
 		TInt count = 3;
@@ -621,7 +641,7 @@ static void MainL()
 		TPtrC addr = lex.NextToken();
 		TLex c(lex.NextToken());
 		c.Val(count);
-		PingL(iap, addr.Length() ? addr : TPtrC(_L("10.0.2.2")), count);
+		PingL(iap, addr.Length() ? addr : TPtrC(_L("10.0.2.2")), count, verb == _L("hold"));
 		}
 	else
 		Log(_L("usage: netap create | list | test [IAP] [HOST] | ping IAP [ADDR] [COUNT]"));

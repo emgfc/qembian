@@ -3,7 +3,8 @@
 // pcmtest.exe: PCM play and record through the phone's MMF stream API (DevSound -> A3F -> the PCM16 hardware device),
 // the guest test of the host bridge's `audio` service (src/adaptation/audiobridge, docs/hostbridge/audio.md).
 //   pcmtest play MS [RATE [CH]]   MS ms of a 1 kHz sine at 1/4 full scale (CMdaAudioOutputStream), default 16000 Hz mono
-//   pcmtest record MS             MS ms of 8 kHz mono (CMdaAudioInputStream), then Stop
+//   pcmtest record MS [RATE]      Record mono (default 8 kHz) via CMdaAudioInputStream
+//   pcmtest duplex MS [RATE]      Record and play concurrently, default 16 kHz
 // Output on RDebug:
 //   "PCMTEST: play done E bytes N ms T"            E = MaoscPlayComplete's error (KErrUnderflow -10 = played out)
 //   "PCMTEST: record done E bytes N peak P zero Z" P = largest |sample|, Z = zero samples
@@ -48,10 +49,13 @@ class CTest : public CBase, public MMdaAudioOutputStreamCallback, public MMdaAud
 public:
 	TInt iErr;
 	TBool iRecord;
+	CTest* iPartner;
+	TBool iFinished;
+	TBool iInputStarted;
 	TInt iMs, iHz, iCh;
 	TInt iBytes;				// played: written; record: received
 	TInt iWant;
-	TInt iPeak, iZero;
+	TInt iPeak, iZero, iCross, iPrevious;
 	TInt iQueued;				// play buffers with the stream
 	TInt iSample;				// next sample index (play)
 	TInt iCalls;				// record callbacks (the first ones are logged)
@@ -95,7 +99,9 @@ public:
 	void Done(TInt aErr)
 		{
 		iErr = aErr;
+		iFinished = ETrue;
 		iWatchdog->Cancel();
+		if (!aErr && iPartner && !iPartner->iFinished) return;
 		CActiveScheduler::Stop();
 		}
 	// ---- play
@@ -133,20 +139,91 @@ public:
 		if (e) { RDebug::Printf("PCMTEST: SetAudioPropertiesL left %d", e); Done(e); return; }
 		iOut->SetVolume(iOut->MaxVolume() / 2);
 		Started.UniversalTime();
+#ifdef X6_BOUNDED_PLAY
+        // Let DevSound open the input while playing a silent lead-in.
+        // The first copy callback returns this descriptor before FillNext
+        // can use it. Only the following tone contributes to iBytes.
+        if (iPartner && iHz == 16000 && iCh == 1)
+            {
+            TPtr8& lead = *iPtr[3];
+            lead.FillZ(3840); // 120 ms of PCM16
+            ++iQueued;
+            TRAPD(start, iOut->WriteL(lead));
+            if (start) { --iQueued; Done(start); }
+            return;
+            }
+#endif
 		FillNext();
 		}
+#ifdef X6_BOUNDED_PLAY
+    TBool iTailQueued;
+    // Some S60 stream implementations stay open after accepting the last
+    // buffer. Explicitly end the finite probe. The host checks the actual
+    // output waveform independently of the stream's return value.
+    static TInt FinishPlay(TAny* aSelf)
+        {
+        CTest* t = static_cast<CTest*>(aSelf);
+        t->iWatchdog->Cancel();
+        t->iStopping = ETrue;
+        t->iOut->Stop();
+        RDebug::Printf("PCMTEST: explicit stop after %d bytes, ms %d", t->iBytes, Ms());
+        t->Done(t->iErr);
+        return 0;
+        }
+#endif
 	void MaoscBufferCopied(TInt aError, const TDesC8& /*aBuffer*/)
 		{
 		--iQueued;
+		if (iPartner && !iInputStarted && !aError)
+			{
+			iInputStarted = ETrue;
+			iPartner->iIn->Open(&iPartner->iSettings);
+			}
 		if (aError && aError != KErrAbort)
 			RDebug::Printf("PCMTEST: buffer copied %d", aError);
 		if (!aError)
-			FillNext();
+            {
+            FillNext();
+#ifdef X6_BOUNDED_PLAY
+            if (iQueued==0 && iBytes==iWant)
+                {
+                // BufferCopied releases the client descriptor before MMF
+                // has necessarily emitted its last hardware block. Feed
+                // one silent drain buffer for both X6 stream modes. The
+                // drain must never count as requested signal or capture.
+                if (!iTailQueued && iHz == 16000 && iCh == 1)
+                    {
+                    iTailQueued = ETrue;
+                    TPtr8& tail = *iPtr[0]; // no outstanding descriptors
+                    const TInt drainBytes = (iHz / 10) * iCh * sizeof(TInt16);
+                    tail.FillZ(drainBytes);
+                    ++iQueued;
+                    TRAPD(end, iOut->WriteL(tail));
+                    if (end) { --iQueued; Done(end); return; }
+                    RDebug::Printf("PCMTEST: drain %d silent bytes after %d PCM bytes",
+                                   drainBytes, iBytes);
+                    return;
+                    }
+                iWatchdog->Cancel();
+                iWatchdog->Start((iMs+300)*1000,1000000,TCallBack(FinishPlay,this));
+                }
+#endif
+            }
 		}
 	void MaoscPlayComplete(TInt aError)
 		{
 		RDebug::Printf("PCMTEST: play done %d bytes %d ms %d", aError, iBytes, Ms());
-		Done(aError == KErrUnderflow ? KErrNone : aError);
+		#ifdef X6_BOUNDED_PLAY
+        // Stop() can synchronously issue MaoscPlayComplete(KErrCancel).
+        // FinishPlay owns the single scheduler stop for this case.
+        if (iStopping)
+            {
+            if (aError!=KErrCancel && aError!=KErrUnderflow)
+                iErr=aError;
+            return;
+            }
+#endif
+        Done(aError == KErrUnderflow ? KErrNone : aError);
 		}
 	// ---- record
 	void ReadNext()
@@ -161,6 +238,8 @@ public:
 		{
 		RDebug::Printf("PCMTEST: record open %d", aError);
 		if (aError) { Done(aError); return; }
+		TRAPD(e, iIn->SetAudioPropertiesL(RateCap(iHz), TMdaAudioDataSettings::EChannelsMono));
+		if (e) { Done(e); return; }
 		Started.UniversalTime();
 		ReadNext();
 		}
@@ -182,13 +261,20 @@ public:
 			if (s > iPeak) iPeak = s;
 			if (!s) ++iZero;
 			}
-		iBytes += aBuffer.Length();
+		for (TInt a=0; a+1<aBuffer.Length(); a+=2)
+            {
+            TInt v = (TInt16)(aBuffer[a] | (aBuffer[a+1]<<8));
+            if (v>0 && iPrevious<=0) ++iCross;
+            iPrevious = v;
+            }
+        iBytes += aBuffer.Length();
 		if (iBytes >= iWant)
 			{
 			// Stop() completes the pending read with KErrAbort and calls no MaiscRecordComplete [V QEMU 2026-12-01]:
 			// report here (the old code waited for that callback and timed out: a test bug, not a record failure)
 			iStopping = ETrue;
 			iIn->Stop();
+            RDebug::Printf("PCMTEST: positive crossings %d",iCross);
 			RDebug::Printf("PCMTEST: record done 0 bytes %d peak %d zero %d ms %d", iBytes, iPeak, iZero, Ms());
 			Done(KErrNone);
 			}
@@ -217,14 +303,15 @@ static TInt RunL()
 	TPtrC mode = lex.NextToken();
 	CTest* t = new (ELeave) CTest;
 	CleanupStack::PushL(t);
-	t->iRecord = mode.CompareF(_L("record")) == 0;
+	const TBool duplex = mode.CompareF(_L("duplex")) == 0;
+	t->iRecord = duplex || mode.CompareF(_L("record")) == 0;
 	if (!t->iRecord && mode.CompareF(_L("play")) != 0)
 		{
-		RDebug::Printf("PCMTEST: usage: pcmtest play MS [RATE [CH]] | record MS");
+		RDebug::Printf("PCMTEST: usage: pcmtest play MS [RATE [CH]] | record MS [RATE] | duplex MS [RATE]");
 		User::Leave(KErrArgument);
 		}
 	t->iMs = Arg(lex, 1000);
-	t->iHz = t->iRecord ? 8000 : Arg(lex, 16000);
+	t->iHz = Arg(lex, t->iRecord && !duplex ? 8000 : 16000);
 	t->iCh = t->iRecord ? 1 : Arg(lex, 1);
 	if (!RateCap(t->iHz) || t->iCh < 1 || t->iCh > 2)
 		User::Leave(KErrArgument);
@@ -235,17 +322,39 @@ static TInt RunL()
 	if (t->iRecord)
 		{
 		t->iIn = CMdaAudioInputStream::NewL(*t);
-		t->iSettings.iSampleRate = TMdaAudioDataSettings::ESampleRate8000Hz;
+		t->iSettings.iSampleRate = RateCap(t->iHz);
 		t->iSettings.iChannels = TMdaAudioDataSettings::EChannelsMono;
-		t->iIn->Open(&t->iSettings);
+		if (!duplex) t->iIn->Open(&t->iSettings);
 		}
 	else
 		{
 		t->iOut = CMdaAudioOutputStream::NewL(*t);
 		t->iOut->Open(&t->iSettings);
 		}
+	CTest* play = NULL;
+	if (duplex)
+		{
+		play = new (ELeave) CTest;
+		CleanupStack::PushL(play);
+		play->iPartner = t;
+		t->iPartner = play;
+		play->iMs = t->iMs;
+		play->iHz = t->iHz;
+		play->iCh = 1;
+		play->iWant = t->iWant;
+		play->ConstructL();
+		play->iOut = CMdaAudioOutputStream::NewL(*play);
+		play->iSettings.iSampleRate = RateCap(play->iHz);
+		play->iSettings.iChannels = TMdaAudioDataSettings::EChannelsMono;
+		play->iOut->Open(&play->iSettings);
+		}
 	CActiveScheduler::Start();
 	TInt err = t->iErr;
+	if (play)
+		{
+		if (!err) err = play->iErr;
+		CleanupStack::PopAndDestroy(play);
+		}
 	CleanupStack::PopAndDestroy(t);
 	return err;
 	}
