@@ -55,9 +55,9 @@ def main():
             print('%-22s not exported by this ekern' % cls); bad += 1; continue
         n95, ours = t['n95'], t['ours']
         extra = spec.get('allowed_extra_tail', {}).get(cls, [])
-        ok = ours[:len(n95)] == n95 and ours[len(n95):] == extra
+        ok = ours == n95 or (ours[:len(n95)] == n95 and ours[len(n95):] == extra)
         print('%-22s %s (%d slots%s)' % (cls, 'ok' if ok else 'DIFFERENT', len(n95),
-                                         ', +%d allowed' % len(extra) if extra and ok else ''))
+                                         ', +%d allowed' % len(extra) if extra and ok and ours!=n95 else ''))
         if not ok:
             bad += 1
             for i in range(max(len(n95), len(ours))):
@@ -67,10 +67,19 @@ def main():
                     print('   %2d device %-50s | ours %s' % (i, x[:50], y))
     # exec numbering: every SWI the device's own EUSER uses has an entry in the personality's map
     swi = os.path.join(devmodel.paths(prof)['dir'], 'abi', 'n95-euser-swi.json')
-    if os.path.exists(swi):
+    if os.path.exists(swi) or os.environ.get('SYBORG_ABI_ROM'):
         with open(os.path.join(ROOT, 'personalities', pers, 'exec.map')) as f:
             keys = supported_execs(f)
-        used = json.load(open(swi))['swis']
+        if os.path.exists(swi):
+            used = json.load(open(swi))['swis']
+        else:
+            # Mac builds have the XIP user side but no companion EUSER ELF.
+            sys.path.insert(0,os.path.join(ROOT,'tools','fw'))
+            from probe import euser_stubs
+            slots = euser_stubs(prof['_id'])[2]
+            if not slots:
+                raise ValueError('No EUSER SWI slots found')
+            used = sorted({int(s[1:],16) | (0x800000 if s[0]=='F' else 0) for s in slots})
         miss = ['%s%02x' % k for k in (('F', s & 0x7fffff) if s & 0x800000 else ('S', s) for s in used) if k not in keys]
         print('%-22s %s (%d SWIs used by the device EUSER%s)' % ('exec numbering', 'ok' if not miss else 'MISSING',
                                                               len(used), ': ' + ' '.join(miss) if miss else ''))
