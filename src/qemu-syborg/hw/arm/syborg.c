@@ -71,6 +71,7 @@ struct SyborgPlatformState {
     MemoryRegion iomem;
     uint8_t *dtb;
     uint32_t dtb_size;
+    uint32_t restart_reason; /* RM-559 boot reason survives a guest reset */
     uint32_t ram_mb;            /* set by the board from -m */
     char *device_id;            /* device profile id (tools/device.py qemu-args) */
     char *config;               /* stand-in settings: "key=value;..." (tools/device.py qemu-args) */
@@ -109,6 +110,7 @@ static uint64_t syborg_platform_read(void *opaque, hwaddr offset, unsigned size)
     case 0: return SYBORG_ID_PLATFORM;
     case 1: return PLATFORM_TREE_OFFSET;
     case 3: return s->ram_mb;
+    case 4: return s->restart_reason ? s->restart_reason : 2;
     default:
         qemu_log_mask(LOG_GUEST_ERROR, "syborg-platform: bad read 0x%x\n", (int)offset);
         return 0;
@@ -120,6 +122,11 @@ static void syborg_platform_write(void *opaque, hwaddr offset, uint64_t value,
 {
     /* word 2 POWER: 1 = switch off, 2 = reset (the N95's modem owns power; our fake modem
        writes it after MTC_POWER_OFF_REQ / MTC_RESET_GENERATE_REQ) */
+    if (offset == 16 && size == 4 && value >= 1 && value <= 5) {
+        SyborgPlatformState *s = opaque;
+        s->restart_reason = value == 1 ? 2 : value;
+        return;
+    }
     if (offset == 8 && value == 1) {
         qemu_system_shutdown_request(SHUTDOWN_CAUSE_GUEST_SHUTDOWN);
         return;
@@ -227,6 +234,7 @@ static void syborg_init(MachineState *machine)
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, 0xc000e000);
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, pic[13]);
 
+#ifndef SYBORG_NO_HOST_GL
     /* host GL backend for the guest's GLES rasteriser (syborg_gl.c; -global syborg-gl.backend=off) */
     {   /* at a stable QOM path for qom-get/qom-set of its settings: /machine/gl */
         DeviceState *gl = qdev_new(TYPE_SYBORG_GL);
@@ -235,6 +243,7 @@ static void syborg_init(MachineState *machine)
         sysbus_mmio_map(SYS_BUS_DEVICE(gl), 0, 0xc000f000);
     }
 
+#endif
     for (int i = 0; i < 4; i++) {
         dev = qdev_new(TYPE_SYBORG_SERIAL);
         qdev_prop_set_chr(dev, "chardev", serial_hd(i));
@@ -364,6 +373,11 @@ static void syborg_init(MachineState *machine)
     }
 
     syborg_binfo.ram_size = machine->ram_size;
+#ifdef __APPLE__
+    /* The Syborg platform MMIO window already exposes the DTB. A second
+     * copy at physical address zero collides with the X6 ROM header. */
+    syborg_binfo.skip_dtb_autoload = true;
+#endif
     arm_load_kernel(ARM_CPU(cpuobj), machine, &syborg_binfo);
 }
 
@@ -387,3 +401,15 @@ static void syborg_register_types(void)
 }
 
 type_init(syborg_register_types)
+
+#ifdef SYBORG_NO_HOST_GL
+/* Software-only builds always use the guest framebuffer. */
+bool syborg_gl_frame(uint32_t *w, uint32_t *h, const uint8_t **px)
+{
+    return false;
+}
+
+void syborg_gl_frame_done(void)
+{
+}
+#endif

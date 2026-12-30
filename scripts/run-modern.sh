@@ -13,6 +13,9 @@
 # framebuffer 240x320. ROM.rofs (next to the ROM) is loaded into the 0x60000000 flash window. --name sets the QEMU process name (tools use 'sybtool' and kill only those).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [[ "$OSTYPE" == darwin* && "${SYBORG_QEMU:-}" != container ]]; then
+  exec python3 -I "$ROOT/scripts/macos/run.py" "$@"
+fi
 # QEMU: $SYBORG_QEMU (a path, or "container" for scripts/qemu-container.sh), else the host build,
 # else the container build (scripts/build-qemu-modern.sh [--container])
 QEMU="${SYBORG_QEMU:-$ROOT/build/qemu-modern/install/bin/qemu-system-arm}"
