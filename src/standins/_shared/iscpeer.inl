@@ -173,7 +173,7 @@ private:
 public:
 	void QueueData(const TUint8* aData, TInt aLen);
 	void TryDeliverData();
-	void SendData(TAny* aDes);
+	TInt SendData(TAny* aDes);
 private:
 	TRequestStatus* iCustomStatus[3];	// ISA async custom functions: parked
 	};
@@ -463,6 +463,33 @@ TInt DIscPeerChannel::Control(TInt aFn, TAny* a1)
 		ReadArgs(a1, w, 1);
 		iConnStatus = (TRequestStatus*)w[0];
 		return KErrNone;
+#ifndef ISC_ISA_ACCESS
+    // S60 5th DATAPORT uses the original ISC numbering, distinct from ISA.
+    case 18:    // synchronous data send
+        if (ReadArgs(a1, w, 1) != KErrNone || !w[0])
+            return KErrArgument;
+        return SendData((TAny*)w[0]);
+    case 6:     // data receive
+        if (ReadArgs(a1, w, 3) != KErrNone || !w[0] || !w[1])
+            return KErrArgument;
+        if (iDataRxStatus)
+            {
+            TRequestStatus* status = (TRequestStatus*)w[0];
+            Kern::RequestComplete(iClient, status, KErrInUse);
+            return KErrNone;
+            }
+        iDataRxStatus = (TRequestStatus*)w[0];
+        iDataRxBuf = (TAny*)w[1];
+        iDataRxNeeded = (TAny*)w[2];
+        TryDeliverData();
+        return KErrNone;
+    case 34:    // data receive cancel
+        if (iDataRxStatus)
+            Kern::RequestComplete(iClient, iDataRxStatus, KErrCancel);
+        iDataRxStatus = NULL;
+        iDataRxBuf = iDataRxNeeded = NULL;
+        return KErrNone;
+#endif
 	case 17:	// send {const TDesC8* msg}
 		{
 		ReadArgs(a1, w, 1);
@@ -502,6 +529,11 @@ TInt DIscPeerChannel::Control(TInt aFn, TAny* a1)
 			Kern::RequestComplete(iClient, iRxStatus, KErrCancel);
 			iRxStatus = NULL;
 			}
+		return KErrNone;
+	case 36:	// flow control notify cancel
+		if (iFlowStatus)
+			Kern::RequestComplete(iClient, iFlowStatus, KErrCancel);
+		iFlowStatus = NULL;
 		return KErrNone;
 	case 35:	// connection status notify cancel
 		if (iConnStatus)
@@ -655,11 +687,14 @@ void DIscPeerChannel::TryDeliver()
 	}
 
 // a packet from the client's DataSend to the modem (caller holds iLock)
-void DIscPeerChannel::SendData(TAny* aDes)
+TInt DIscPeerChannel::SendData(TAny* aDes)
 	{
 	TPtr8 p(iF->iBuf, KMaxData);
-	if (!aDes || Kern::ThreadDesRead(iClient, aDes, p, 0) != KErrNone)
-		return;
+    if (!aDes)
+        return KErrArgument;
+    TInt r = Kern::ThreadDesRead(iClient, aDes, p, 0);
+    if (r != KErrNone)
+        return r;
 	if (iDataLog < 2)
 		{
 		++iDataLog;
@@ -667,6 +702,7 @@ void DIscPeerChannel::SendData(TAny* aDes)
 			p.Length() > 0 ? p[0] : 0, p.Length() > 1 ? p[1] : 0, p.Length() > 2 ? p[2] : 0, p.Length() > 3 ? p[3] : 0);
 		}
 	Forward(KMData, p.Ptr(), p.Length());
+    return KErrNone;
 	}
 
 // a packet from the modem for this channel's DataReceive (caller holds iLock)
@@ -711,7 +747,14 @@ void DIscPeerChannel::TryDeliverData()
 			{
 			TUint16 need = (TUint16)q.iLen;
 			if (iDataRxNeeded)
-				Kern::ThreadRawWrite(iClient, iDataRxNeeded, &need, 2);
+				{
+#ifdef ISC_ISA_ACCESS
+                Kern::ThreadRawWrite(iClient, iDataRxNeeded, &need, 2);
+#else
+                TPtrC8 n((const TUint8*)&need, 2);
+                Kern::ThreadDesWrite(iClient, iDataRxNeeded, n, 0);
+#endif
+                }
 			if (!iDataRxGuard.iWarned)
 				{
 				iDataRxGuard.iWarned = 1;

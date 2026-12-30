@@ -5,3 +5,8 @@ schema = 1
 # kernelhwsrv patch 0028); devices sharing a baseport must agree.
 driver_abi = "9.2"
 classes = ["DObject", "DLogicalDevice", "DPhysicalDevice", "DLogicalChannelBase", "DLogicalChannel", "DPowerHandler"]
+
+# The shared 9.2 layout preserves all nine device slots. Only our XIP drivers
+# dispatch through this last slot. device.cpp uses a direct call for RAM drivers.
+[allowed_extra_tail]
+DLogicalChannel = ["DLogicalChannel::SendMsg(TMessageBase*)"]

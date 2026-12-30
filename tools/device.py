@@ -643,7 +643,7 @@ def firmware_facts(bdir):
     """what an extracted firmware says about itself (build/roms/<id>/<fw>/ or any dir with the same files)"""
     idm = _identity_mod()
     facts = {'images': {}, 'sw': None, 'langsw': None, 'drivers': []}
-    for name in ('core-flat.img', 'rofs1.img', 'rofs2.img'):
+    for name in ('core-flat.img', 'rofs1.img', 'rofs2.img', 'rofs3.img'):
         p = os.path.join(bdir, name)
         if os.path.exists(p):
             facts['images'][name] = _sha256(p)
@@ -1332,6 +1332,8 @@ def board_config(prof):
     if 'keytone' in audio:				# the modem's key tone (syborg_modem.c modem_audio_params): HZ/MS/GAIN
         kv.append('audio.keytone=%s' % audio['keytone'])
     if audio.get('dsp') == 'rapido':			# virtual DSP clock), docs/devices/nokia-n8-rm596/rapido-audio.md
+        if audio.get('capture'):
+            kv.append('audio.capture=1')
         kv.append('audio.ring_units=%d' % audio.get('ring_units', 16))
         # PCM format per stream type (= syborg-snd slot), declared per phone: RATE/CHANNELS/BITS/PLANAR (24 = 24 bits in
         # 32-bit words; PLANAR = chunks of N left then N right samples). Without a declaration the rings stay unbound
@@ -1699,8 +1701,8 @@ def main(argv=None):
             print(drive_image(prof, a.kind, a.out, False if a.no_uda else None))
             return 0
         if a.cmd == 'seed-reset':
-            for img, paths in seed_reset_dir(prof, a.dir).items():
-                print('%s: %s' % (img, ', '.join(paths) if paths else 'nothing to remove'))
+            for img, removed in seed_reset_dir(prof, a.dir).items():
+                print('%s: %s' % (img, ', '.join(removed) if removed else 'nothing to remove'))
             return 0
         if a.cmd == 'build':
             img = build(prof, a.variant, a.kernel, not a.no_standins, a.out, a.trace, a.force)

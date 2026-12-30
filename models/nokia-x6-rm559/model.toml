@@ -1,0 +1,377 @@
+# Nokia X6-00 RM-559. [inferred] Initial driver and modem choices based on Nokia 5800.
+schema = 2
+family = "bb5-s60"
+
+[device]
+id = "nokia-x6-rm559"
+vendor = "Nokia"
+model = "X6-00"
+type_code = "RM-559"
+aliases = ["x6", "x6-00"]
+market = "global"
+
+[platform]
+os_version = "9.4"
+ui = "s60-5.0"
+personality = "sym94"
+
+soc = "rapido"
+
+[firmware]
+default = "40.0.002"
+container = "fiasco-bb5"
+
+[firmware.rom]
+base = 0x80000000
+kernel_data = 0xC8000000
+memory_model = "multiple"
+paged = true
+
+[board]
+cpu = "arm1136-r2"
+ram_mb = 128  # Hard Syborg limit. The unpaged ROM also consumes this pool.
+ram_mb_real = 128
+
+[board.display]
+width = 360
+height = 640
+twips = [3973, 2235]
+native_orientation = "landscape"
+line_pitch = 2560
+panel_rows = 360
+caps_words = 27
+touch = true
+touch_rate_hz = 60
+
+[board.audio]
+dsp = "rapido"
+ring_units = 32
+lead_pct = 55
+capture = true
+streams = "48000/2/24/240,48000/1/24,16000/1/24"
+
+[board.flash]
+size_mb = 128
+[[board.drives]]
+letter = "D"
+local_drive = 0
+kind = "iram"
+flags = "FS_FORMAT_COLD,FS_SYNC_DRIVE"
+
+[[board.drives]]
+letter = "C"
+local_drive = 1
+kind = "nvmem"
+image = "nvmemory.img"
+size = "306M"
+flags = "FS_FORMAT_CORRUPT,FS_SCANDRIVE"
+
+[[board.drives]]
+letter = "E"
+local_drive = 2
+kind = "nvmem2"
+image = "nvmemory2.img"
+size = "16G"
+removable = false
+flags = "FS_FORMAT_CORRUPT,FS_SCANDRIVE"
+
+[[board.drives]]
+letter = "Z"
+local_drive = 9
+kind = "composite"
+flags = "FS_COMPOSITE"
+
+[[board.drives]]
+letter = "Z"
+local_drive = 10
+kind = "composite"
+flags = "FS_COMPOSITE"
+
+[[board.drives]]
+letter = "Z"
+local_drive = 11
+kind = "composite"
+flags = "FS_COMPOSITE"
+
+[board.accelerometer]
+info = "10=01000000,2c=01000000,78=01000000"
+
+[hardware]
+wlan = true
+bluetooth = true
+camera = { main_mp = 5, front = true, key = "two-stage" }
+fm_radio = true
+gps = true
+accelerometer = true
+slides = []
+leds = ["keypad-backlight", "display-backlight"]
+memory_card = false
+mass_memory_gb = 16
+tv_out = true
+dsp = "rapido"
+gpu = "none"
+
+[kernel]
+baseport = "syborg"
+place = "after-firmware"
+patchsets = ["platform", "sym92", "policy"]
+omit_baseport = ["epointer.dll"]
+missing_drivers = ["karap.dll", "keypad_exp.dll"]
+
+[kernel.lcd]
+target = "lcd_n95"
+
+[[standins]]
+name = "nokiaiscdriver"
+kind = "ldd"
+family = "nokia-bb5"
+role = "modem link (ISC channels 0..31), fake CMT peer iscpeer.inl"
+
+[[standins]]
+name = "sisadriver"
+kind = "ldd"
+family = "nokia-bb5"
+role = "load-only (IscApi's RAPIDO transport; the N95 loads xbus.ldd instead)"
+
+[[standins]]
+name = "iscisimultiplexer"
+kind = "ldd"
+family = "nokia-bb5"
+role = "load-only"
+
+[[standins]]
+name = "nokiaiscdriverextension"
+kind = "ldd"
+family = "nokia-bb5"
+role = "modem link (ISC channels 32..63)"
+
+[[standins]]
+name = "custom"
+kind = "ldd"
+family = "nokia-bb5"
+role = "startup mode"
+
+[[standins]]
+name = "d_display"
+kind = "ldd"
+family = "nokia-omap2"
+role = "DisplayDriver [inferred] 27 caps words, landscape panel, 2560-byte stride"
+config = { panel = 1 }
+
+[[standins]]
+name = "secldd"
+kind = "ldd"
+family = "nokia-bb5"
+role = "SecEnv"
+
+[[standins]]
+name = "lightldd"
+kind = "ldd"
+family = "nokia-bb5"
+role = "backlight LDD"
+
+[[standins]]
+name = "lightpdd"
+kind = "pdd"
+family = "nokia-bb5"
+role = "backlight PDD: load-only"
+
+[[standins]]
+name = "accelerometer"
+rom_name = "accelerometerldd"
+kind = "ldd"
+family = "common"
+config = { protocol = "pns" }
+role = "[inferred] PNS accelerometer protocol from RM-356. Pending an X6 client trace."
+
+[[standins]]
+name = "accelerometerpdd"
+file = "accelerometer"
+rom_name = "accelerometerpdd"
+kind = "pdd"
+family = "common"
+role = "accelerometerpdd.pdd: empty physical device the channel names"
+
+[[standins]]
+name = "campdd"
+kind = "pdd"
+family = "nokia-bb5"
+role = "Synthetic rear RGB565 pattern sensor for board diagnostics"
+
+[[standins]]
+name = "camsecondarypdd"
+kind = "pdd"
+family = "nokia-bb5"
+role = "Synthetic mirrored front sensor for board diagnostics"
+
+[[standins]]
+name = "camldd"
+kind = "ldd"
+family = "nokia-bb5"
+role = "Diagnostic camera channel and timed frame delivery, no Nokia RCam stack"
+
+[[standins]]
+name = "bc02_uart1"
+kind = "pdd"
+family = "nokia-bb5"
+role = "BC02.Rap isolated virtual H4 controller on unit 4"
+
+[[standins]]
+name = "bc02"
+kind = "ldd"
+family = "nokia-bb5"
+role = "Local HCI request, reply, configuration and cancellation"
+
+[[standins]]
+name = "esound"
+kind = "ldd"
+family = "nokia-bb5"
+role = "Legacy 16 kHz mono playback on a private mixer slot"
+
+[[standins]]
+name = "tracecoreostldd"
+kind = "ldd"
+family = "nokia-bb5"
+role = "Channel-local OST message chunk, wrap mode and reset"
+
+[[standins]]
+name = "tcldd"
+kind = "ldd"
+family = "nokia-bb5"
+role = "Channel-local trace registration, activation and async notifications"
+
+[[standins]]
+name = "rebootdriver"
+kind = "ldd"
+family = "common"
+role = "Virtual X6 restart and boot reason"
+
+[[standins]]
+name = "proximitypdd"
+kind = "pdd"
+family = "common"
+role = "X6 infrared proximity input on virtual switch 1"
+
+[[standins]]
+name = "proximityldd"
+kind = "ldd"
+family = "common"
+role = "Proximity snapshot, change notification and cancellation"
+
+[[standins]]
+name = "aamdaifdriver"
+kind = "ldd"
+family = "nokia-rapido"
+role = "MdaifDriver (RAPIDO audio): start-up controls 5/2/10/7/6, MMF output and opt-in recording with separate rings"
+
+[[standins]]
+name = "exyin"
+kind = "kext"
+family = "common"
+role = "touch-screen digitiser (Nokia exyin.dll) on the Syborg pointer device"
+config = { rotate = 270 }
+
+[[standins]]
+name = "medrofs"
+kind = "extension"
+family = "common"
+role = "ROFS1/2/3 from the flash window on local drives 9/10/11 (header version 2)"
+
+[[standins]]
+name = "medmmc"
+kind = "extension"
+family = "nokia-bb5"
+role = "Internal mass storage on Syborg flash 2, local drive 2 (E:)"
+
+[[standins]]
+name = "mednand"
+kind = "extension"
+family = "nokia-bb5"
+role = "System volume on Syborg flash 1, local drive 1 (C:)"
+
+[[standins]]
+name = "hostbridge"
+kind = "ldd"
+family = "common"
+role = "Syborg host services transport"
+
+[[standins]]
+name = "wlanldd"
+kind = "ldd"
+family = "common"
+role = "Experimental WLAN service client, X6 UMAC compatibility under test"
+
+[[standins]]
+name = "x6wlanpdd"
+rom_name = "wlanpdd"
+kind = "pdd"
+family = "nokia-bb5"
+role = "WLAN physical port selection for management and Ethernet"
+
+[[standins]]
+name = "pltwlanpdd"
+kind = "pdd"
+family = "nokia-bb5"
+role = "Alternative wlan.phys entry point without physical RF test mode"
+
+[[standins]]
+name = "x6crash"
+rom_name = "mobilecrashdriver"
+kind = "ldd"
+family = "nokia-bb5"
+role = "MobileCrash subscription and cancellation without crash RAM"
+
+[[standins]]
+name = "minkda"
+kind = "ldd"
+family = "nokia-bb5"
+role = "Legacy entry point for the same MINKDA factory"
+
+[[standins]]
+name = "usbcc"
+kind = "kext"
+family = "common"
+role = "USB client controller with no cable attached"
+
+[[standins]]
+name = "eusbc"
+kind = "ldd"
+family = "common"
+role = "Symbian USB descriptors and endpoints on the no-cable controller"
+
+[modem]
+
+indications = [{ res = 0x09, msg = 0xEF, data = "05 06", channel = 35, after = "09 C0", sim = false },
+               { res = 0x09, msg = 0xEF, data = "05 4A", channel = 35, after = "09 C0", sim = true },
+               { res = 0x09, msg = 0xEF, data = "0D 0B 08 00 00", channel = 7, after = "09 C0", sim = true }]
+
+sim_service_status = { "0x01" = 0x01 }
+
+[sim]
+present = false
+imsi = "001010123456789"  # synthetic test network 001/01 (same as RM-596)
+mcc = "001"
+mnc = "01"
+spn = "qembian"
+rat = 2
+mtu = 1400
+
+[rom]
+code_patches = []
+files = [{ rom = "Sys/Data/ESTARTCOMP.TXT", local = "ESTARTCOMP.TXT" }]
+
+[gl]
+impl = "none"
+
+[milestones]
+idle = "Startup::startup sets 101f8766/46 = 104"
+
+[skin]
+turn = "cw"
+
+[props]
+startup = { category = 0x101F8766, state = 0x41, ui_phase = 0x46 }
+
+[status]
+level = "L0"  # Home screen and agent seen. Experimental native Apple Silicon build.
+updated = "2026-12-30"

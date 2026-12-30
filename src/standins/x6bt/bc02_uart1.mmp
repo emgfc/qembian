@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: EPL-1.0
+#include "../../variant.mmh"
+#include <kernel/kern_ext.mmh>
+target VariantTarget(bc02_uart1,pdd)
+linkas bc02_uart1.pdd
+targettype pdd
+sourcepath .
+source bc02_uart1.cpp
+noexportlibrary
+vendorid 0x70000001
+capability all

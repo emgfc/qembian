@@ -522,7 +522,10 @@ TInt DWlanChannel::DoCreate(TInt aUnit, const TDesC8*, const TVersion& aVer)
 		return KErrNotSupported;
 	if (aUnit != EUnitEthernet && aUnit != EUnitMgmt)
 		return KErrPermissionDenied;
-	TInt r = TheWlan.OpenHost();
+	#ifdef X6_WLAN_PHY
+    if (!iPdd) return KErrNotReady;
+#endif
+    TInt r = TheWlan.OpenHost();
 	if (r != KErrNone)
 		return r == KErrNotFound ? KErrNotSupported : r;		// no `wlan` service in this daemon
 	iUnitNo = aUnit;
@@ -953,7 +956,10 @@ public:
 	DWlanDevice()
 		{
 		iVersion = TVersion(1, 0, 0);
-		iParseMask = KDeviceAllowUnit;		// no PDD (the 808's needs "wlan.phys"; ours has no chip)
+		iParseMask = KDeviceAllowUnit;
+#ifdef X6_WLAN_PHY
+        iParseMask |= KDeviceAllowPhysicalDevice;
+#endif
 		iUnitsMask = 0x3;
 		}
 	virtual TInt Install() { _LIT(KName, "wlan"); return SetName(&KName); }

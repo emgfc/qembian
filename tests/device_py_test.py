@@ -10,6 +10,41 @@ BASEPORT_CFG = os.path.join(ROOT, 'build', 'epocroot', 'sf', 'adapt', 'qemu', 'b
 
 
 class DeviceTest(unittest.TestCase):
+    def test_firmware_identity_covers_rofs3(self):
+        import tempfile, hashlib
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder, patch.object(D, '_identity_mod') as identity:
+            identity.return_value.rofs_versions.return_value = {}
+            with open(os.path.join(folder, 'rofs3.img'), 'wb') as f:
+                f.write(b'variant')
+            hashes = {'rofs3.img': hashlib.sha256(b'variant').hexdigest()}
+            profile = {'firmware': {'identity': {'sha256': hashes}}}
+            self.assertEqual(D.identity_problems(profile, D.firmware_facts(folder)), [])
+            with open(os.path.join(folder, 'rofs3.img'), 'ab') as f:
+                f.write(b'changed')
+            self.assertIn('rofs3.img', D.identity_problems(profile, D.firmware_facts(folder))[0])
+
+    def test_seed_reset_does_not_shadow_paths(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        stream = StringIO()
+        with patch.object(D,'seed_reset_dir',return_value={'C': []}), redirect_stdout(stream):
+            self.assertEqual(D.main(['seed-reset','--dir','unused']),0)
+            self.assertEqual(D.main(['paths','rom']),0)
+        self.assertIn('nothing to remove',stream.getvalue())
+        self.assertIn('.img',stream.getvalue())
+
+    def test_x6_board_and_drive_layout(self):
+        prof = D.load('x6')
+        args = D.qemu_args(prof)
+        self.assertEqual(args[args.index('-m')+1], '128M')
+        self.assertIn('syborg-fb.width=360',args)
+        self.assertIn('syborg-fb.height=640',args)
+        self.assertEqual(D.get(prof,'gl.impl'),'none')
+        self.assertEqual([d['local_drive'] for d in prof['board']['drives']
+                          if d['letter']=='Z'], [9,10,11])
+
     def test_named_firmware_absent_from_local_store(self):
         # A checkout can have only the 808 installed while enumerating all devices.
         prof = {'firmware': {'store': 'SE-P1i/R6E30'}}

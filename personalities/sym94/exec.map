@@ -12,8 +12,8 @@ F06  SetActiveScheduler                   # export x5; 9.2 F06
 F07  LockPeriod                           # export x1; 9.2 F07
 F08  TrapHandler                          # export x72; 9.2 F08
 F09  SetTrapHandler                       # export x5; 9.2 F09
-F0a  !invalid                             # sequence; 9.2 F0a
-F0b  !invalid                             # sequence; 9.2 F0b
+F0a  @LockedInc91                         # [inferred] same legacy slot as sym92, X6 public entry uses inline LDREX/STREX
+F0b  @LockedDec91                         # [inferred] same legacy slot as sym92, X6 public entry uses inline LDREX/STREX
 F0c  DebugMask                            # export x1; 9.2 F0c
 F0d  DebugMaskIndex                       # export x1; 9.2 F0d
 F0e  SetDebugMask                         # export x1; 9.2 F0e
@@ -263,7 +263,7 @@ Se5  SessionSecurityInfo                  # export x2; 9.2 Se4
 Se6  MessageClientStatus                  # export x1; 9.2 Se5
 Se7  SetFloatingPointMode                 # export x1; 9.2 Se6
 Se8  BTraceOut                            # sequence; 9.2 Se7
-Se9  !invalid                             # sequence; 9.2 Se8
+Se9  BTraceOutBig                         # RM-559 EUser export 2207 BTrace::OutBig, SWI at +0x20
 Sea  CheckFilter2                         # export x1; 9.2 Se9
 Seb  ProcessExeExportData                 # export x1; 9.2 Sea
 Sec  NotifyIfCodeSegDestroyed             # export x1; 9.2 Seb

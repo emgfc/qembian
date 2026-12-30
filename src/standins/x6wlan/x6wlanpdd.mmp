@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: EPL-1.0
+#include "../../variant.mmh"
+#include <kernel/kern_ext.mmh>
+target VariantTarget(x6wlanpdd,pdd)
+linkas x6wlanpdd.pdd
+targettype pdd
+sourcepath .
+source wlanphy.cpp
+noexportlibrary
+vendorid 0x70000001
+capability all
+userinclude ../hostbridge
+library VariantTarget(hostbridge,lib)
