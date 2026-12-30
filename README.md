@@ -57,7 +57,7 @@ own kernel on a QEMU board made for their chip.
 | 9.1 | UIQ 3.0 | EKA2 | Sony Ericsson P1i, P990i |
 | 9.2 | S60 3rd Edition FP1 | EKA2 | **Nokia N95 8GB** (reference device), E90 Communicator |
 | 9.3 | S60 3rd Edition FP2 | EKA2 | Nokia 5730, N79, 6720 |
-| 9.4 | S60 5th Edition | EKA2 | Nokia 5800 XpressMusic |
+| 9.4 | S60 5th Edition | EKA2 | Nokia 5800 XpressMusic, [X6-00 (experimental Apple Silicon build)](docs/macos.md) |
 | Symbian^3, Anna | | EKA2 | **Nokia N8** (reference device) |
 | Belle (Refresh, FP2) | | EKA2 | Nokia N8, E6-00, 701, 808 PureView |
 
