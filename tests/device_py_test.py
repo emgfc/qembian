@@ -64,7 +64,8 @@ class DeviceTest(unittest.TestCase):
             out = os.path.join(t, 'nvmemory2.img')
             msg = D.drive_image(prof, 'nvmem2', out, uda=False)
             self.assertIn('empty FAT32', msg)
-            b = open(out, 'rb').read(512)
+            with open(out, 'rb') as image:
+                b = image.read(512)
             self.assertEqual(b[510:512], b'\x55\xaa')
             self.assertEqual(b[82:87], b'FAT32')
 
@@ -489,7 +490,9 @@ class DriveFiles(unittest.TestCase):
         prof = D.load('nokia-n95-8gb-rm320')
         entries = [f for f in D.get(prof, 'board.drive_files', []) if f['path'].endswith('runtimefeatures.txt')]
         self.assertEqual(len(entries), 1)
-        img = os.path.join(tempfile.mkdtemp(), 'c.img')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        img = os.path.join(tmp.name, 'c.img')
         with open(img, 'wb') as f:
             f.truncate(8 << 20)
         subprocess.run(['mformat', '-i', img, '::'], check=True, capture_output=True)
@@ -505,7 +508,9 @@ class DriveFiles(unittest.TestCase):
         # every boot. sydb start now adds missing ones (missing_only), and leaves an existing file as it is
         import subprocess, tempfile
         prof = D.load('nokia-n95-8gb-rm320')
-        img = os.path.join(tempfile.mkdtemp(), 'c.img')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        img = os.path.join(tmp.name, 'c.img')
         with open(img, 'wb') as f:
             f.truncate(8 << 20)
         subprocess.run(['mformat', '-i', img, '::'], check=True, capture_output=True)
@@ -513,7 +518,8 @@ class DriveFiles(unittest.TestCase):
                          ['Private/10205054/runtimefeatures.txt'])
         self.assertEqual(D.add_drive_files(prof, 'C', img, missing_only=True), [])     # there now: left alone
         mine = os.path.join(os.path.dirname(img), 'mine.txt')
-        open(mine, 'wb').write('109 1\r\n'.encode('utf-16le'))
+        with open(mine, 'wb') as f:
+            f.write('109 1\r\n'.encode('utf-16le'))
         subprocess.run(['mcopy', '-o', '-i', img, mine, '::/Private/10205054/runtimefeatures.txt'], check=True)
         self.assertEqual(D.add_drive_files(prof, 'C', img, missing_only=True), [])     # a user's own file kept
         data = subprocess.run(['mtype', '-i', img, '::/Private/10205054/runtimefeatures.txt'],

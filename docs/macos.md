@@ -16,6 +16,13 @@ python3 scripts/macos/transport_test.py
 
 The fetcher downloads source archives identified by `sources.lock` and `scripts/macos/sources.sha256`. It checks existing archives too. Bootstrap uses the local files. If the host Python lacks the bundled setuptools wheel, install setuptools, packaging and wheel in `build/mac/env` and rerun bootstrap.
 
+The optional P1i and N95 storage tests use GNU mtools to format and inspect temporary FAT images. They run without firmware.
+
+```sh
+brew install mtools
+python3 tests/device_py_test.py -v DeviceTest.test_p1i_memory_stick_starts_formatted DriveFiles
+```
+
 Cocoa uses CoreGraphics by default. The optional Metal path blits a BGRA framebuffer to a CAMetalLayer and falls back for unsupported surfaces. It does not accelerate guest GLES. This target omits the host GL device, FFmpeg decoding and the recorder UI. To test padded rows in both orientations without firmware, run
 
 ```sh
