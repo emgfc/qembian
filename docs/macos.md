@@ -40,6 +40,7 @@ python3 tools/device.py check x6
 
 python3 scripts/macos/ekern.py x6
 python3 scripts/macos/drivers.py x6
+python3 tests/device_py_test.py DeviceTest.test_built_keymap_is_current
 python3 scripts/macos/compose.py x6
 python3 scripts/macos/boot.py
 python3 scripts/macos/agent.py
