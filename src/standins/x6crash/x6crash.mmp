@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: EPL-1.0
+#include "../../variant.mmh"
+#include <kernel/kern_ext.mmh>
+target VariantTarget(x6crash,ldd)
+linkas x6crash.ldd
+targettype ldd
+sourcepath .
+source minkda.cpp
+noexportlibrary
+vendorid 0x70000001
+capability all

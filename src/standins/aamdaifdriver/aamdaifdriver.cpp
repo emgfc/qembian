@@ -223,6 +223,8 @@ static TInt MdaifCtl(DThread* aClient, TInt aFn, TAny* a1, TAny*, const TUint32*
 			p = WritableBuffer(aClient);
 			if (!p)
 				return KErrNoMemory;
+            if ((w[0] == 0x08060000 || w[0] == 0x08020000) && w[1] <= 0x10000 && BoardConfigInt("audio.capture",0))
+                p = (const TUint8*)p + (w[0] - 0x08000000);
 			}
 		return Kern::ThreadRawWrite(aClient, (TAny*)w[2], &p, sizeof(p));
 		}
@@ -246,7 +248,16 @@ static TInt MdaifCtl(DThread* aClient, TInt aFn, TAny* a1, TAny*, const TUint32*
 		TUint32 size = units * unit;
 		if (size > 0x20000)
 			size = 0x20000 / unit * unit;	// the ring fits its 128 KB region of the window
-		if (w[0] > 2)
+		if ((w[0] == 1 || w[0] == 3) && BoardConfigInt("audio.capture",0))
+            {
+            // X6 MMF uses type 1 for 16 kHz recording and type 3 for 8 kHz.
+            size = 16 * unit;
+            if (EnsureWindow() != KErrNone || !SybSnd::Present())
+                return KErrNotReady;
+            SybSnd::G(0x28) = WindowPhys + w[0] * 0x20000;
+            SybSnd::G(0x2c) = size;
+            }
+        else if (w[0] > 2)
 			return KErrArgument;		// stream types 0..2 (cdspcontrolserver divides by 1920 / 960 / 320)
 		TUint32 offset = w[0] * 0x20000;	// each stream type its own 128 KB region of the window: the engine
 												// and cdspcontrolserver both ask, and must get the same ring

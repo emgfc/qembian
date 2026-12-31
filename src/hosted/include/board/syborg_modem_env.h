@@ -4,21 +4,28 @@
 #define SYBORG_MODEM_ENV_H
 #include <stdint.h>
 #include <stdbool.h>
+#if __STDC_HOSTED__
+#include <string.h>         /* libc-based modem test harness */
+#else
 #include "hrt.h"            /* size_t as the hosted runtime has it (rt/<cpu>/hrt_cpu.h: unsigned int, also on ILP32) */
+#endif
 #include <stdarg.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
+#if !__STDC_HOSTED__
 void *memcpy(void *d, const void *s, size_t n);
 void *memmove(void *d, const void *s, size_t n);   /* src/hosted/rt/hrt.c; used since 9321681 (bug 2026-11-27: hosted build broke) */
 void *memset(void *d, int c, size_t n);
 int memcmp(const void *a, const void *b, size_t n);
 size_t strlen(const char *s);
+#endif
 int hvsnprintf(char *buf, size_t n, const char *fmt, va_list ap);
 void *sybmodem_host_alloc_zero(size_t n);       /* hmodem.cpp */
 #ifdef __cplusplus
 }
 #endif
+#undef vsnprintf
 #define vsnprintf hvsnprintf
 #define SYBMODEM_ALLOC_ZERO(n) sybmodem_host_alloc_zero(n)
 
@@ -48,5 +55,6 @@ static inline char *sybmodem_strcpy(char *d, const char *s)
 }
 #define strchr sybmodem_strchr
 #define strncmp sybmodem_strncmp
+#undef strcpy
 #define strcpy sybmodem_strcpy
 #endif

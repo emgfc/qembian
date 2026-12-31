@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: EPL-1.0
+#include "../../variant.mmh"
+#include <kernel/kern_ext.mmh>
+target VariantTarget(camldd,ldd)
+linkas camldd.ldd
+targettype ldd
+sourcepath .
+source camldd.cpp
+noexportlibrary
+vendorid 0x70000001
+capability all

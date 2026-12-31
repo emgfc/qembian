@@ -1,0 +1,39 @@
+# Firmware 40.0.002 of nokia-x6-rm559, written by tools/device.py firmware-add from the ROM store entry RM-559/40.0.002.
+[firmware]
+version = "40.0.002"
+
+[[firmware.files]]
+role = "core"
+glob = "RM-559_40.0.002_prd.core.C00"
+
+[[firmware.files]]
+role = "rofs2"
+glob = "RM-559_40.0.002_prd.rofs2.V21"
+
+[[firmware.files]]
+role = "rofs3"
+glob = "RM-559_40.0.002.312.02_prd.rofs3.fpsx"
+
+[[firmware.files]]
+role = "uda"
+glob = "RM-559_32.0.002_001_000_U001.uda.fpsx"
+drive = "C"
+optional = true
+
+[firmware.identity]
+sw = { version = "V 40.0.002", date = "12-10-2011", type_code = "RM-559" }
+
+drivers = ["wlanldd.ldd", "proximityldd.ldd"]
+[firmware.identity.sha256]
+"core-flat.img" = "8b389eb114d36351836c7e62c4fcd45868f33ad2475a6ef7125f8248df479a59"
+"rofs1.img" = "66181b422f0828241c39043a83ed5de6f764768efb5015c960d0552f4b8914ff"
+"rofs2.img" = "d1fc114dfda4d98f6026dad223b22b62a18d93e9751d525db47feec25b985500"
+"rofs3.img" = "276158be696738ae3ad761527739f786d29bdcd6ec89c3817c156aef73f4652e"
+
+[firmware.rom]
+user_window_start = 0x802B2BD0  # ecomp.fsy from RM-559 core
+
+[status]
+level = "L0"
+updated = "2026-12-30"
+open = ["Real radio, live calls, host GL and stock kernel boot unverified."]

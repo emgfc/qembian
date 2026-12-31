@@ -262,9 +262,9 @@ status = "profile-draft"  # boots to the first-boot wizard / agent (2026-11-11);
 code = "RM-559"
 name = "X6"
 platform = "s60-5.0"
-soc = "rapido [I]"
-model = ""
-status = "known"
+soc = "rapido"
+model = "nokia-x6-rm559"
+status = "profile-draft"
 
 [[types]]
 code = "RM-645"

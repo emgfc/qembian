@@ -168,6 +168,10 @@ typedef struct SybModemHost {
     bool (*radio_state)(void *ctx, SybModemRadio *out);
     /* the phone asked for the radio off (1, MTC_STATE_REQ RF_INACTIVE: offline) or on (0, NORMAL); may be NULL */
     void (*radio_request)(void *ctx, int airplane);
+    /* Optional RAPIDO recorder. Returns producer position in bytes. */
+    uint32_t (*snd_capture)(void *ctx);
+    /* Optional RM-559 ring map and start notification. */
+    bool (*x6_dsp)(void *ctx, uint8_t id, int type, uint8_t *reply);
 } SybModemHost;
 
 typedef struct SyborgModemState {

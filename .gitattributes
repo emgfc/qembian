@@ -1,2 +1,5 @@
 # patches carry the line endings of the sources they apply to (some Symbian sources are CRLF)
 *.patch -text
+
+# The X6 boot image layout includes the CRLF bytes of the drive configuration.
+models/nokia-x6-rm559/ESTARTCOMP.TXT -text whitespace=cr-at-eol

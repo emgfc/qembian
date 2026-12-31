@@ -21,6 +21,9 @@ DEF = os.path.join(ROOT, 'build', 'epocroot', 'sf', 'os', 'kernelhwsrv', 'kernel
 SYM = os.path.join(ROOT, 'build', 'epocroot', 'epoc32', 'release', 'armv5', 'udeb',
                    '_%s_ekern.exe.sym' % devmodel.get(devmodel.load(), 'kernel.baseport', 'syborg'))
 BASE = 0x80000000
+CANDIDATE = os.environ.get('SYBORG_ABI_ROM')
+MANIFEST = CANDIDATE+'.manifest' if CANDIDATE else os.path.join(N95, 'hybrid-manifest.txt')
+ROM = CANDIDATE or os.path.join(N95, 'hybrid.img')
 
 
 def demangle(names):
@@ -78,16 +81,24 @@ def main():
     a = ap.parse_args()
     ords = load_def()
     n95 = Kernel(os.path.join(N95, 'core-flat.img'), os.path.join(N95, 'core.json'), 'Sys/Bin/ekern.exe')
-    hdr = [int(l.split()[0], 16) for l in open(os.path.join(N95, 'hybrid-manifest.txt'))
+    hdr = [int(l.split()[0], 16) for l in open(MANIFEST)
            if l.split()[-1].lower() == 'sys/bin/ekern.exe'][0]
-    ours = Kernel(os.path.join(N95, 'hybrid.img'), None, None, hdr)
+    ours = Kernel(ROM, None, None, hdr)
     # our symbols (exported or not), for naming our slots
     syms = []
-    out = subprocess.run(['nm', '-n', '--defined-only', SYM], capture_output=True, text=True).stdout
-    for ln in out.splitlines():
-        f = ln.split(' ', 2)
-        if len(f) == 3 and f[1] in 'tTwW':
-            syms.append(((int(f[0], 16) - 0x8000 + ours.code) & ~1, f[2]))
+    if CANDIDATE and sys.platform=='darwin':
+        # macOS nm does not support ARM ELF or GNU --defined-only.
+        sys.path.insert(0, os.path.join(ROOT,'scripts','macos'))
+        from e32 import Elf, OUT
+        elf = Elf(OUT/'ekern.elf')
+        syms = [((s.value-0x8000+ours.code)&~1,s.name) for s in elf.table('.symtab')
+                if s.section and (s.info&15)==2 and s.name]
+    else:
+        out = subprocess.run(['nm', '-n', '--defined-only', SYM], capture_output=True, text=True).stdout
+        for ln in out.splitlines():
+            f = ln.split(' ', 2)
+            if len(f) == 3 and f[1] in 'tTwW':
+                syms.append(((int(f[0], 16) - 0x8000 + ours.code) & ~1, f[2]))
     syms.sort()
     saddr = [s[0] for s in syms]
 
@@ -145,9 +156,9 @@ def func_main(names, n):
     ords = load_def()
     rev = {v: k for k, v in ords.items()}
     n95 = Kernel(os.path.join(N95, 'core-flat.img'), os.path.join(N95, 'core.json'), 'Sys/Bin/ekern.exe')
-    hdr = [int(l.split()[0], 16) for l in open(os.path.join(N95, 'hybrid-manifest.txt'))
+    hdr = [int(l.split()[0], 16) for l in open(MANIFEST)
            if l.split()[-1].lower() == 'sys/bin/ekern.exe'][0]
-    ours = Kernel(os.path.join(N95, 'hybrid.img'), None, None, hdr)
+    ours = Kernel(ROM, None, None, hdr)
     for name in names:
         o = rev.get(name)
         if not o:

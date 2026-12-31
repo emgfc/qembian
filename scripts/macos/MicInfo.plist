@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.qembian.X6Microphone</string>
+<key>CFBundleName</key><string>Qembian X6 Microphone</string>
+<key>NSMicrophoneUsageDescription</key><string>Send microphone audio to the emulated Nokia X6 while its audio input is active.</string>
+</dict></plist>

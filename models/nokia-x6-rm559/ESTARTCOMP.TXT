@@ -1,0 +1,7 @@
+# RM-559 Syborg drives
+D: 0  ELOCAL FAT  0       FS_FORMAT_COLD,FS_SYNC_DRIVE           # IRAM
+C: 1  ELOCAL FAT  0       FS_FORMAT_CORRUPT,FS_SCANDRIVE         # Syborg NVMemory (phone C: on NAND)
+Z: 9  EROFS ROFS  0       FS_COMPOSITE                           # COMPOSITE (ROFSn+ROMFS)
+Z: 10 EROFS ROFS  0       FS_COMPOSITE
+Z: 11 EROFS ROFS  0       FS_COMPOSITE
+E: 2  ELOCAL FAT  0       FS_FORMAT_CORRUPT,FS_SCANDRIVE         # Mass storage (Syborg NVMemory 2)

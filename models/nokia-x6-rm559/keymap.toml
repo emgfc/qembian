@@ -1,0 +1,87 @@
+# X6 initial host mapping, derived from the RM-356.
+schema = 1
+device = "nokia-x6-rm559"
+
+[[keys]]
+key = "menu"
+label = "Menu"
+scancode = "EStdKeyApplication0"
+host = ["f8"]
+set1 = 0x42
+group = "front"
+row = 1
+col = 0   # matrix 37
+
+[[keys]]
+key = "call"
+label = "Call"
+scancode = "EStdKeyYes"
+host = ["f2"]
+set1 = 0x3c
+group = "front"
+row = 2
+col = 0   # matrix 24
+
+[[keys]]
+key = "end"
+label = "End"
+scancode = "EStdKeyNo"
+host = ["f3"]
+set1 = 0x3d
+group = "front"
+row = 2
+col = 2   # matrix 50
+
+[[keys]]
+key = "power"
+label = "Power"
+scancode = "EStdKeyDevice2"
+host = ["f4"]
+set1 = 0x3e
+group = "side"
+
+[[keys]]
+key = "volup"
+label = "Vol +"
+scancode = "EStdKeyIncVolume"
+host = ["f11"]
+set1 = 0x57
+group = "side"   # matrix 89
+
+[[keys]]
+key = "voldown"
+label = "Vol -"
+scancode = "EStdKeyDecVolume"
+host = ["f12"]
+set1 = 0x58
+group = "side"   # matrix 102
+
+[[keys]]
+key = "camera-half"
+label = "Cam ½"
+scancode = "EStdKeyApplication19"
+host = ["f15"]
+set1 = 0x5f
+group = "side"   # matrix 63
+
+[[keys]]
+key = "lock"
+label = "Lock"
+scancode = "EStdKeyDevice7"
+host = ["f13"]
+group = "side"   # matrix 76 [I: the lock switch]
+
+# Optional host shortcuts for S60 touch softkeys. These are not physical X6 keys.
+[[keys]]
+key = "lsk"
+label = "Left softkey"
+scancode = "EStdKeyDevice0"
+host = ["f5"]
+group = "side"
+
+[[keys]]
+key = "rsk"
+label = "Right softkey"
+scancode = "EStdKeyDevice1"
+host = ["f6"]
+group = "side"

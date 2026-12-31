@@ -107,12 +107,17 @@ class Channel:
 class Conn:
     def __init__(self, daemon, sock):
         self.d, self.sock, self.channels, self.dead = daemon, sock, {}, False
+        self.stream = sock.type == socket.SOCK_STREAM
+        self.rx = bytearray()
 
     def send(self, m):
         if self.dead:
             return
         try:
-            self.sock.send(m.encode())
+            if self.stream:
+                self.sock.sendall(m.encode())
+            else:
+                self.sock.send(m.encode())
         except OSError as e:
             self.d.log('send failed (%s): connection dropped' % e)
             self.d.drop(self)
@@ -143,7 +148,7 @@ class Daemon:
     def listen(self):
         if os.path.exists(self.path):
             os.unlink(self.path)               # a previous daemon's socket (restart)
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM if sys.platform == 'darwin' else socket.SOCK_SEQPACKET)
         s.bind(self.path)
         s.listen(4)
         s.setblocking(False)
@@ -160,6 +165,8 @@ class Daemon:
 
     def accept(self, _):
         s, _a = self.listener.accept()
+        if s.type == socket.SOCK_STREAM:
+            s.settimeout(1)
         c = Conn(self, s)
         self.conns.append(c)
         self.sel.register(s, selectors.EVENT_READ, lambda _s: self.readable(c))
@@ -189,7 +196,22 @@ class Daemon:
         if not pkt:
             self.drop(c)
             return
-        self.handle(c, pkt)
+        if not c.stream:
+            self.handle(c, pkt)
+            return
+        c.rx.extend(pkt)
+        while not c.dead and len(c.rx) >= hb.HDR_LEN:
+            length = hb.HDR.unpack_from(c.rx)[-1]
+            if length > hb.MAX_PAYLOAD:
+                self.stats['dropped'] += 1
+                self.drop(c)
+                return
+            end = hb.HDR_LEN + length
+            if len(c.rx) < end:
+                break
+            frame = bytes(c.rx[:end])
+            del c.rx[:end]
+            self.handle(c, frame)
 
     def handle(self, c, pkt):
         try:

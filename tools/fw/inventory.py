@@ -248,7 +248,7 @@ def main():
     # 4. kernel-side drivers: what [[standins]] has to answer for
     cj = json.load(open(os.path.join(out, 'core.json')))
     drv = sorted(f['path'].split('/')[-1] for f in cj['files'] if f['path'].lower().endswith(('.ldd', '.pdd')))
-    have = {s['name'].lower() for s in prof.get('standins', [])}
+    have = {s.get('rom_name', s['name']).lower() for s in prof.get('standins', [])}
     missing = {m.lower() for m in devmodel.get(prof, 'kernel.missing_drivers', [])}
     ours = manifest_ours(devmodel.paths(prof).get('manifest') or os.path.join(out, 'hybrid-manifest.txt'))
     with open(os.path.join(out, 'kernel-drivers.txt'), 'w') as fo:
